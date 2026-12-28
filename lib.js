@@ -42,11 +42,11 @@ export const machineRed = (log) => /exceeded timeout|timed out after|test timed 
 /** The test could not start in this checkout: that says nothing about the code either. */
 export const cannotJudge = (out) => /ERR_MODULE_NOT_FOUND|Cannot find package|Cannot find module|ERR_UNKNOWN_FILE_EXTENSION|ModuleNotFoundError|No module named|no tests ran|No test files found|No tests found|file or directory not found/i.test(out);
 
-/** The tests that went red lately, the most often and the newest first. */
-export function rank(tests, now, max = 12) {
+/** The tests that went red lately, the most often and the newest first. `asleep`: instead the ones that are set aside for three days for being slow. */
+export function rank(tests, now, max = 12, asleep = false) {
   const score = (e) => e.red.filter((t) => now - t < REMEMBER_MS).reduce((s, t) => s + 1 / (1 + (now - t) / DAY), 0);
   return Object.entries(tests)
-    .filter(([, e]) => score(e) > 0 && !(e.slow && now - e.slow < 3 * DAY))
+    .filter(([, e]) => score(e) > 0 && !!(e.slow && now - e.slow < 3 * DAY) === asleep)
     .sort((a, b) => score(b[1]) - score(a[1]))
     .slice(0, max).map(([f]) => f);
 }

@@ -32,6 +32,8 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
     const t = join(base, 'template');
     mkdirSync(join(t, 'test'), { recursive: true });
     writeFileSync(join(t, 'package.json'), '{"type":"module"}');
+    // wide limits: these tests are about what it decides, not about how fast this machine starts Node. A test about a limit sets its own.
+    writeFileSync(join(t, 'make-no-deployment-mistakes.json'), '{"perTest":60,"budget":150}');
     writeFileSync(join(t, 'test', 'a.test.js'), PASS);
     writeFileSync(join(t, 'test', 'b.test.js'), FAIL);
     git(t, 'init', '-q', '-b', 'main'); git(t, 'config', 'user.name', 't'); git(t, 'config', 'user.email', 't@t');
@@ -106,8 +108,30 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
   it('remembers a test over its own limit as slow and leaves it to CI', () => {
     const d = make({ 'test/b.test.js': 'setInterval(() => {}, 1000);\n', 'make-no-deployment-mistakes.json': '{"budget":50,"perTest":2}' });
     cli(d, ['learn'], { input: redLog('test/b.test.js') });
-    assert.equal(cli(d, ['check']).code, 0);
-    assert.ok(ledgerOf(d).tests['test/b.test.js'].slow);
+    // once can be a busy machine, so it is asked again; the second time in a row it is set aside
+    let r = cli(d, ['check']);
+    assert.equal(r.code, 0); assert.ok(!ledgerOf(d).tests['test/b.test.js'].slow);
+    r = cli(d, ['check']);
+    assert.equal(r.code, 0); assert.ok(ledgerOf(d).tests['test/b.test.js'].slow);
+  });
+  it('never calls a test green that did not finish', () => {
+    // 1.0.1 on a full machine: "0 of 1 ran, all green", and at the next push "no test went red here"
+    const d = make({ 'test/b.test.js': 'setInterval(() => {}, 1000);\n', 'make-no-deployment-mistakes.json': '{"budget":50,"perTest":2}' });
+    cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    for (const why of [/over 2 s/, /over 2 s/, /slow lately/]) {
+      const r = cli(d, ['check']);
+      assert.equal(r.code, 0); assert.doesNotMatch(r.out, /all green|no test went red/);
+      assert.match(r.out, /0 of 1 ran/); assert.match(r.out, /Left to CI: test\/b\.test\.js/); assert.match(r.out, why);
+    }
+    const e = make({ 'test/b.test.js': "import 'not-installed-here';\n" });
+    cli(e, ['learn'], { input: redLog('test/b.test.js') });
+    const r = cli(e, ['check']);
+    assert.doesNotMatch(r.out, /all green/); assert.match(r.out, /cannot start here/);
+  });
+  it('a quick check that did not finish is not called green', () => {
+    const d = make({ 'make-no-deployment-mistakes.json': JSON.stringify({ perTest: 2, checks: [{ name: 'lint', run: 'node -e "setInterval(() => {}, 1000)"' }] }) });
+    const r = cli(d, ['check']);
+    assert.equal(r.code, 0); assert.doesNotMatch(r.out, /all green/); assert.match(r.out, /Left to CI: lint/);
   });
   it('run passes your command through, keeps its exit code and learns from a red', () => {
     const d = make();

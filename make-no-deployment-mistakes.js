@@ -104,34 +104,48 @@ export async function check(r, say = console.log) {
   const budget = r.conf.budget * 1000;
   const left = () => budget - (Date.now() - t0);
   const ledger = forget(load(r), t0);
-  const red = []; const notes = []; let asked = 0; let whole = false; let named = [];
+  const red = []; const notes = []; const aside = []; let asked = 0; let asleep = []; let whole = false; let named = [];
 
   async function learned() {
     if (r.conf.github) {
       const g = await learnGithub(r, ledger, Math.min(12000, left()));
       if (g.error) notes.push(`could not read GitHub's runs: ${g.error}`);
     }
-    named = rank(ledger.tests, t0, r.conf.max).filter((f) => r.tracked.has(f) && existsSync(join(r.root, f)) && !r.conf.skip.some((s) => new RegExp(s).test(f)));
+    const here = (f) => r.tracked.has(f) && existsSync(join(r.root, f)) && !r.conf.skip.some((s) => new RegExp(s).test(f));
+    named = rank(ledger.tests, t0, r.conf.max).filter(here);
+    asleep = rank(ledger.tests, t0, r.conf.max, true).filter(here);
+    for (const f of asleep) aside.push(`${f} (slow lately)`);
     let i = 0;
     await Promise.all(Array.from({ length: r.conf.parallel }, async () => {
       while (i < named.length) {
         const f = named[i++];
         const how = command(r, f);
-        if (!how || left() < 1500) continue;
+        if (!how) { aside.push(`${f} (no runner for it)`); continue; }
+        if (left() < 1500) { aside.push(`${f} (no time left)`); continue; }
         const go = () => run(how[0], how[1], { cwd: r.root, ms: r.conf.perTest * 1000 });
         let x = await go();
-        if (x.late) { ledger.tests[f].slow = Date.now(); continue; }
-        if (x.code === null || cannotJudge(x.out)) continue;
-        asked++;
-        if (x.code === 0) continue;
+        const e = ledger.tests[f];
+        if (x.late) { // once can be a busy machine; twice in a row is a slow test
+          if (e.late) e.slow = Date.now(); else e.late = true;
+          aside.push(`${f} (over ${r.conf.perTest} s)`);
+          continue;
+        }
+        delete e.late;
+        if (x.code === null || cannotJudge(x.out)) { aside.push(`${f} (cannot start here)`); continue; }
+        if (x.code === 0) { asked++; continue; }
         x = await go(); // red once can be the machine; red twice is the code
-        if (!x.late && x.code && !machineRed(x.out)) red.push({ what: `${f} is red`, why: reason(x.out), fix: `run it alone: ${[how[0] === process.execPath ? 'node' : how[0], ...how[1].filter((a) => a !== SPEC).map((a) => a.replace(r.root, '.').replace(/\\/g, '/').replace(/^\.\//, ''))].join(' ')}` });
+        if (x.code === null || (x.code && machineRed(x.out))) { aside.push(`${f} (red once, then the machine was too slow)`); continue; }
+        asked++;
+        if (x.code) red.push({ what: `${f} is red`, why: reason(x.out), fix: `run it alone: ${[how[0] === process.execPath ? 'node' : how[0], ...how[1].filter((a) => a !== SPEC).map((a) => a.replace(r.root, '.').replace(/\\/g, '/').replace(/^\.\//, ''))].join(' ')}` });
       }
     }));
   }
   async function quick(c) {
+    const name = c.name ?? c.run;
     const x = await run(c.run, [], { cwd: r.root, shell: true, ms: r.conf.perTest * 1000 });
-    if (!x.late && x.code && !machineRed(x.out)) red.push({ what: `${c.name ?? c.run} is red`, why: reason(x.out), fix: c.fix ?? c.run });
+    if (x.late) { aside.push(`${name} (over ${r.conf.perTest} s)`); return; }
+    if (x.code === null || (x.code && machineRed(x.out))) { aside.push(`${name} (the machine stopped it)`); return; }
+    if (x.code) red.push({ what: `${name} is red`, why: reason(x.out), fix: c.fix ?? c.run });
   }
   async function merges() {
     if (r.conf.merge === 'off') return;
@@ -168,6 +182,7 @@ export async function check(r, say = console.log) {
   }
   const quicks = r.conf.checks.length ? ` and ${r.conf.checks.length} quick check${r.conf.checks.length > 1 ? 's' : ''}` : '';
   if (!whole) say(`make-no-deployment-mistakes: out of its ${s} s and nothing red so far. Going on.`);
+  else if (aside.length) say(`make-no-deployment-mistakes: nothing red in ${s} s, but not everything could be asked. Tests that broke here lately: ${asked} of ${named.length + asleep.length} ran. Left to CI: ${aside.slice(0, 5).join(', ')}${aside.length > 5 ? ` and ${aside.length - 5} more` : ''}.`);
   else if (!named.length && !quicks) say('make-no-deployment-mistakes: no test went red here in the last 30 days, so there is nothing to ask first.');
   else say(`make-no-deployment-mistakes: ok in ${s} s. Tests that broke here lately: ${asked} of ${named.length} ran${quicks}, all green.`);
   return 0;
