@@ -13,10 +13,42 @@ const HOOK_MARK = '# make-no-deployment-mistakes pre-push hook';
 const DEFAULTS = { budget: 60, perTest: 20, max: 12, parallel: 3, github: false, merge: 'warn', base: '', deploy: [], checks: [], runners: [], skip: [] };
 const SPEC = '--test-reporter=spec'; // the same words in the reason on every Node
 const GIT_MS = Number(process.env.MNDM_GIT_MS) || 15000;
+const END_MS = Number(process.env.MNDM_END_MS) || 0; // only for the tests: how long after the list the kill comes
 const alive = new Set();
 
+/**
+ * Windows has no process group to end at once. Node ends its own children when it exits, but not theirs: this runs on after us, finds
+ * them by their parent's number, also when that one is gone, ends the parents first and looks again until nothing of the tree is left.
+ * A number that Windows gave to another program since is let be.
+ */
+const endTree = ({ pid, born }) => `
+$seen = @{}; $order = @()
+foreach ($round in 1..20) {
+  $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate)
+  $now = @{}; foreach ($x in $all) { $now[[int]$x.ProcessId] = $x.CreationDate }
+  if ($round -eq 1) {
+    $born = [DateTimeOffset]::FromUnixTimeMilliseconds(${born}).LocalDateTime
+    $seen[${pid}] = if ($now[${pid}] -and $now[${pid}] -le $born) { $now[${pid}] } else { $born.AddSeconds(-1) }
+    $order = @(${pid})
+  }
+  do {
+    $more = $false
+    foreach ($x in $all) {
+      $id = [int]$x.ProcessId; $up = [int]$x.ParentProcessId
+      if ($seen[$id] -or -not $seen[$up] -or $x.CreationDate -lt $seen[$up]) { continue }
+      if ($now[$up] -and $now[$up] -ne $seen[$up]) { continue }
+      $seen[$id] = $x.CreationDate; $order += $id; $more = $true
+    }
+  } while ($more)
+  $live = @($order | Where-Object { $now[$_] -and $now[$_] -eq $seen[$_] })
+  if (-not $live) { exit }
+  if ($round -eq 1) { Start-Sleep -Milliseconds ${END_MS} }
+  foreach ($id in $live) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+}`;
+// PowerShell started detached has no console, and then does nothing and says exit 0. A Node in between gives it a hidden one.
+const HIDDEN = "require('child_process').spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', process.argv[1]], { windowsHide: true, stdio: 'ignore' })";
 function end(p) {
-  if (process.platform === 'win32') spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => p.kill());
+  if (process.platform === 'win32') spawn(process.execPath, ['-e', HIDDEN, endTree(p)], { windowsHide: true, detached: true, stdio: 'ignore' }).on('error', () => p.kill()).unref();
   else try { process.kill(-p.pid, 'SIGKILL'); } catch { p.kill('SIGKILL'); }
 }
 /** The environment for a test: git sets GIT_DIR and others inside a hook, and a test that uses git would hit this repo. */
@@ -27,6 +59,7 @@ function run(cmd, args, { cwd, ms, shell = false, echo = false }) {
   return new Promise((done) => {
     let out = '';
     const p = spawn(cmd, args, { cwd, shell, windowsHide: true, env: { ...cleanEnv(), MNDM: '1' }, detached: process.platform !== 'win32' && !echo, stdio: [echo ? 'inherit' : 'ignore', 'pipe', 'pipe'] });
+    p.born = Date.now();
     const t = ms && setTimeout(() => { end(p); alive.delete(p); done({ code: null, out, late: true }); }, Math.max(1, ms));
     alive.add(p);
     const take = (to) => (d) => { out = (out + d).slice(-4e6); if (echo) to.write(d); };

@@ -14,7 +14,7 @@ const FAIL = "import {test} from 'node:test'; import assert from 'node:assert'; 
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_|^NODE_TEST|^MNDM/.test(k)));
 let base; let n = 0;
 const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-const cli = (cwd, args, o = {}) => { const r = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', input: o.input ?? '', env: { ...env, ...o.env } }); return { code: r.status, out: r.stdout + r.stderr }; };
+const cli = (cwd, args, o = {}) => { const r = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', input: o.input ?? '', env: { ...env, MNDM_GIT_MS: '90000', ...o.env } }); return { code: r.status, out: r.stdout + r.stderr }; };
 /** A small repo with test/a (green) and test/b (red). */
 function make(files = {}) {
   const d = join(base, `r${n++}`);
@@ -39,7 +39,7 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
     git(t, 'init', '-q', '-b', 'main'); git(t, 'config', 'user.name', 't'); git(t, 'config', 'user.email', 't@t');
     git(t, 'add', '-A'); git(t, 'commit', '-qm', 'start');
   });
-  after(() => rmSync(base, { recursive: true, force: true, maxRetries: 5 }));
+  after(() => rmSync(base, { recursive: true, force: true, maxRetries: 25 })); // waits for programs that are still being ended; red when one was left
 
   it('reads the red files out of node, pytest, jest, vitest and GitHub logs', () => {
     assert.deepEqual(namedIn('test at test/a.test.js:3:1\n\x1b[31mtest at file:///home/me/app/test/b.test.mjs:9:1\x1b[0m'), ['test/a.test.js', 'home/me/app/test/b.test.mjs']);
@@ -132,6 +132,21 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
     const d = make({ 'make-no-deployment-mistakes.json': JSON.stringify({ perTest: 2, checks: [{ name: 'lint', run: 'node -e "setInterval(() => {}, 1000)"' }] }) });
     const r = cli(d, ['check']);
     assert.equal(r.code, 0); assert.doesNotMatch(r.out, /all green/); assert.match(r.out, /Left to CI: lint/);
+  });
+  it('ends everything a slow check started, also what starts while it is being ended', { skip: process.platform !== 'win32' && 'a process group ends as one there' }, () => {
+    // 2026-12-29: Node ends its own children when it exits, so the taskkill of a check that was over its time died with the check,
+    // and what the test had started ran on for ever. MNDM_END_MS holds the gap between list and kill open: a program starts in it.
+    // Everything here also ends by itself: at most 60 programs, 4 minutes each.
+    const mark = 10000 + (process.pid % 50000);
+    const d = make({
+      'busy.cmd': `@echo x> started\r\n@for /L %%i in (1,1,60) do @(start /b ping -n 240 -l ${mark} 127.0.0.1 >nul & ping -n 2 127.0.0.1 >nul)\r\n`,
+      'make-no-deployment-mistakes.json': JSON.stringify({ perTest: 8, checks: [{ name: 'busy', run: 'cmd /c .\\busy.cmd' }] }),
+    });
+    assert.match(cli(d, ['check'], { env: { MNDM_END_MS: '3000' } }).out, /Left to CI: busy/);
+    assert.ok(existsSync(join(d, 'started')));
+    const left = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `$t = Get-Date
+do { $n = @(Get-CimInstance Win32_Process -Filter "Name='ping.exe'" | Where-Object { $_.CommandLine -match ' -l ${mark} ' }).Count; if ($n) { Start-Sleep -Milliseconds 500 } } while ($n -and ((Get-Date) - $t).TotalSeconds -lt 60); $n`], { encoding: 'utf8' }).stdout.trim();
+    assert.equal(left, '0', `${left} programs still run`);
   });
   it('run passes your command through, keeps its exit code and learns from a red', () => {
     const d = make();
