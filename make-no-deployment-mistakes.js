@@ -6,12 +6,13 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cannotJudge, forget, machineRed, namedIn, rank, reason, teach } from './lib.js';
+import { cannotJudge, elsewhere, forget, machineRed, namedIn, rank, reason, teach } from './lib.js';
 
 const SELF = fileURLToPath(import.meta.url);
 const HOOK_MARK = '# make-no-deployment-mistakes pre-push hook';
 const DEFAULTS = { budget: 60, perTest: 20, max: 12, parallel: 3, github: false, merge: 'warn', base: '', deploy: [], checks: [], runners: [], skip: [] };
 const SPEC = '--test-reporter=spec'; // the same words in the reason on every Node
+const GIT_MS = Number(process.env.MNDM_GIT_MS) || 15000;
 const alive = new Set();
 
 function end(p) {
@@ -38,13 +39,14 @@ function run(cmd, args, { cwd, ms, shell = false, echo = false }) {
 
 /** Everything about the repo this is called in. The memory lives in .git: never committed, shared by all worktrees. */
 async function repo() {
-  const git = (args, ms = 15000) => run('git', args, { cwd: process.cwd(), ms });
-  const top = await git(['rev-parse', '--show-toplevel']);
+  // what everything rests on: too slow an answer is said as that, never taken for an empty one
+  const must = async (args, cwd) => { const x = await run('git', args, { cwd, ms: GIT_MS }); if (x.late) throw new Error('git did not answer in time'); return x; };
+  const top = await must(['rev-parse', '--show-toplevel'], process.cwd());
   if (top.code !== 0) throw new Error('not inside a git repository');
   const root = top.out.trim();
-  const at = (args, ms) => run('git', args, { cwd: root, ms: ms ?? 15000 });
-  const dir = join(resolve(root, (await at(['rev-parse', '--git-common-dir'])).out.trim()), 'make-no-deployment-mistakes');
-  const tracked = new Set((await at(['ls-files', '-z'])).out.split('\0').filter(Boolean));
+  const at = (args, ms) => run('git', args, { cwd: root, ms: ms ?? GIT_MS });
+  const dir = join(resolve(root, (await must(['rev-parse', '--git-common-dir'], root)).out.trim()), 'make-no-deployment-mistakes');
+  const tracked = new Set((await must(['ls-files', '-z'], root)).out.split('\0').filter(Boolean));
   let conf = {};
   const file = join(root, 'make-no-deployment-mistakes.json');
   if (existsSync(file)) {
@@ -214,8 +216,8 @@ async function main([verb, ...rest]) {
       const refs = (await readStdin()).split('\n').map((l) => l.trim().split(/\s+/)).filter((l) => l.length === 4);
       const sent = refs.filter((l) => !/^0+$/.test(l[1])).map((l) => l[1]);
       if (!sent.length) return 0; // only deletes, or nothing new
-      const head = (await r.git(['rev-parse', 'HEAD'])).out.trim();
-      if (!sent.includes(head)) { console.log('make-no-deployment-mistakes: you push a commit that is not checked out here, so there is nothing to run.'); return 0; }
+      const at = await r.git(['rev-parse', 'HEAD']);
+      if (elsewhere(sent, at.code === 0 ? at.out.trim() : '')) { console.log('make-no-deployment-mistakes: you push a commit that is not checked out here, so there is nothing to run.'); return 0; }
       if ((await r.git(['status', '--porcelain', '-uno'])).out.trim()) console.log('make-no-deployment-mistakes note: you have uncommitted changes; the tests run on your files as they are.');
     }
     return check(r);

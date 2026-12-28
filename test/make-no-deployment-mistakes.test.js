@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { forget, machineRed, namedIn, rank, reason, teach, toTracked } from '../lib.js';
+import { elsewhere, forget, machineRed, namedIn, rank, reason, teach, toTracked } from '../lib.js';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'make-no-deployment-mistakes.js');
 const DAY = 864e5;
@@ -178,6 +178,14 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
     const d = make({ 'test/b.test.js': "import {test} from 'node:test'; import assert from 'node:assert'; test('t', () => assert.equal(process.env.GIT_DIR, undefined));\n" });
     cli(d, ['learn'], { input: redLog('test/b.test.js') });
     assert.match(cli(d, ['check'], { env: { GIT_DIR: join(d, '.git') } }).out, /1 of 1 ran/);
+  });
+  it('a git that is too slow is called slow, and an unknown HEAD does not wave a push through', () => {
+    // 2026-12-28: at 100 % CPU git took over 15 s, and a red push went out as "a commit that is not checked out here"
+    assert.equal(elsewhere(['aaa'], ''), false);
+    assert.equal(elsewhere(['aaa'], 'aaa'), false);
+    assert.equal(elsewhere(['aaa'], 'bbb'), true);
+    const r = cli(make(), ['check'], { env: { MNDM_GIT_MS: '1' } });
+    assert.equal(r.code, 0); assert.match(r.out, /git did not answer in time/); assert.doesNotMatch(r.out, /not inside a git|no test went red/);
   });
   it('fails open: no repo, or a broken make-no-deployment-mistakes.json', () => {
     const none = join(base, 'none'); mkdirSync(none);

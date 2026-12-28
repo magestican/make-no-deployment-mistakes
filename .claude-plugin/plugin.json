@@ -1,6 +1,6 @@
 {
   "name": "make-no-deployment-mistakes",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Before a merge request or a deploy, runs the few tests that went red in this repo lately and tells Claude what to fix.",
   "author": { "name": "magestican", "url": "https://github.com/magestican" },
   "homepage": "https://github.com/magestican/make-no-deployment-mistakes",

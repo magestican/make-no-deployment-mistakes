@@ -34,6 +34,9 @@ export function toTracked(name, tracked) {
   return null;
 }
 
+/** The push sends a commit other than the one checked out. An empty head means that git did not say: then ask all the same. */
+export const elsewhere = (sent, head) => head !== '' && !sent.includes(head);
+
 /** Red because a machine was slow, full or stopped. Such a run teaches nothing about the code. */
 export const machineRed = (log) => /exceeded timeout|timed out after|test timed out|ETIMEDOUT|ENOSPC|no space left|received a shutdown signal|lost communication with the server/i.test(log);
 /** The test could not start in this checkout: that says nothing about the code either. */

@@ -33,6 +33,8 @@ const FAULTS = [
   ['Claude Code: it acts in a repo that never turned it on', S, "if (!existsSync(join(r.dir, 'on'))) return 0;", ''],
   ['Claude Code: a merge request is not asked', S, 'gh\\s+pr\\s+(create|merge|ready)|', ''],
   ['Claude Code: a deploy is not asked', S, ' && !r.conf.deploy.some((d) => new RegExp(d).test(line))', ''],
+  ['a HEAD that git did not give waves the push through', L, "head !== '' && ", ''],
+  ['a slow git is taken for an empty answer', S, "if (x.late) throw new Error('git did not answer in time'); ", ''],
   ['uninstall leaves it on', S, "rmSync(join(r.dir, 'on'), { force: true });", ''],
 ];
 const one = ([name, file, a, b]) => new Promise((done) => {
@@ -45,6 +47,7 @@ const one = ([name, file, a, b]) => new Promise((done) => {
   const p = spawn(process.execPath, ['--test', join(d, 'test', 'make-no-deployment-mistakes.test.js')], { cwd: d, env, stdio: 'ignore' });
   p.on('close', (code) => { try { rmSync(d, { recursive: true, force: true, maxRetries: 5 }); } catch { /* a test process still ends */ } done([name, code ? 'killed' : 'SURVIVED']); });
 });
+if (process.argv[2]) FAULTS.splice(0, FAULTS.length, ...FAULTS.filter(([name]) => name.includes(process.argv[2]))); // only some of them
 let i = 0; let bad = 0;
 await Promise.all(Array.from({ length: 4 }, async () => {
   while (i < FAULTS.length) { const [name, r] = await one(FAULTS[i++]); if (r !== 'killed') bad++; console.log(`${r.padEnd(10)} ${name}`); }
