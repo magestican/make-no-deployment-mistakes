@@ -1,3 +1,5 @@
+<img src=".claude-plugin/icon.png" width="96" alt="">
+
 # Make No Deployment Mistakes
 
 You push. You wait for CI. Twenty minutes later it is red, on the same test that broke on Tuesday.
