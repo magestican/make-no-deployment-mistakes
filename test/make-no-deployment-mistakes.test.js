@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { forget, machineRed, namedIn, rank, reason, teach, toTracked } from '../lib.js';
+
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'make-no-deployment-mistakes.js');
+const DAY = 864e5;
+const PASS = "import {test} from 'node:test'; test('t', () => {});\n";
+const FAIL = "import {test} from 'node:test'; import assert from 'node:assert'; test('t', () => { assert.equal(1, 2, 'totals differ'); });\n";
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_|^NODE_TEST|^MNDM/.test(k)));
+let base; let n = 0;
+const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const cli = (cwd, args, o = {}) => { const r = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', input: o.input ?? '', env: { ...env, ...o.env } }); return { code: r.status, out: r.stdout + r.stderr }; };
+/** A small repo with test/a (green) and test/b (red). */
+function make(files = {}) {
+  const d = join(base, `r${n++}`);
+  cpSync(join(base, 'template'), d, { recursive: true });
+  for (const [f, s] of Object.entries(files)) { mkdirSync(dirname(join(d, f)), { recursive: true }); writeFileSync(join(d, f), s); }
+  git(d, 'add', '-A'); git(d, 'commit', '-qm', 'x', '--allow-empty');
+  return d;
+}
+const redLog = (...f) => f.map((x) => `test at ${x}:3:1`).join('\n');
+const ledgerOf = (d) => JSON.parse(readFileSync(join(d, '.git', 'make-no-deployment-mistakes', 'ledger.json'), 'utf8'));
+
+describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
+  before(() => {
+    base = mkdtempSync(join(tmpdir(), 'make-no-deployment-mistakes-'));
+    const t = join(base, 'template');
+    mkdirSync(join(t, 'test'), { recursive: true });
+    writeFileSync(join(t, 'package.json'), '{"type":"module"}');
+    writeFileSync(join(t, 'test', 'a.test.js'), PASS);
+    writeFileSync(join(t, 'test', 'b.test.js'), FAIL);
+    git(t, 'init', '-q', '-b', 'main'); git(t, 'config', 'user.name', 't'); git(t, 'config', 'user.email', 't@t');
+    git(t, 'add', '-A'); git(t, 'commit', '-qm', 'start');
+  });
+  after(() => rmSync(base, { recursive: true, force: true, maxRetries: 5 }));
+
+  it('reads the red files out of node, pytest, jest, vitest and GitHub logs', () => {
+    assert.deepEqual(namedIn('test at test/a.test.js:3:1\n\x1b[31mtest at file:///home/me/app/test/b.test.mjs:9:1\x1b[0m'), ['test/a.test.js', 'home/me/app/test/b.test.mjs']);
+    assert.deepEqual(namedIn("  location: 'C:\\app\\test\\a.test.js:1:1'"), ['C:/app/test/a.test.js']);
+    assert.deepEqual(namedIn('FAILED tests/test_x.py::test_one - assert 1 == 2\nERROR tests/test_y.py'), ['tests/test_x.py', 'tests/test_y.py']);
+    assert.deepEqual(namedIn('FAIL src/cart.test.ts\n FAIL  src/tax.spec.tsx > rounds up\nPASS src/ok.test.ts'), ['src/cart.test.ts', 'src/tax.spec.tsx']);
+    assert.deepEqual(namedIn('ci\ttest\t2026-12-01T10:00:00.1Z ^[[0m^[[7m^[[1m^[[31m FAIL ^[[39m^[[22m^[[27m^[[0m ^[[2msrc/^[[22m^[[1mcart.test.ts^[[22m'), ['src/cart.test.ts']);
+    assert.deepEqual(namedIn('build\tRun tests\t2026-12-01T10:00:00.1234567Z FAILED tests/test_x.py::t - boom'), ['tests/test_x.py']);
+  });
+  it('finds the tracked file behind a path from a CI machine, and nothing else', () => {
+    const tracked = new Set(['test/a.test.js']);
+    assert.equal(toTracked('/home/runner/work/app/app/test/a.test.js', tracked), 'test/a.test.js');
+    assert.equal(toTracked('/etc/passwd.js', tracked), null);
+  });
+  it('asks the test that broke most and latest first; an old or a slow one not at all', () => {
+    const now = 100 * DAY;
+    assert.deepEqual(rank({ once: { red: [now - DAY] }, often: { red: [now - DAY, now - 2 * DAY] }, old: { red: [now - 31 * DAY] }, slow: { red: [now], slow: now - DAY } }, now), ['often', 'once']);
+    assert.deepEqual(rank({ a: { red: [now] }, b: { red: [now - DAY] } }, now, 1), ['a']);
+  });
+  it('learns nothing from a slow machine, a broken build or the same run twice', () => {
+    const tracked = new Set(Array.from({ length: 20 }, (_, i) => `t${i}.js`));
+    const l = { tests: {}, runs: [] };
+    assert.deepEqual(teach(l, { id: '1', at: 1, log: `${redLog('t1.js')}\nError: ENOSPC` }, tracked), []);
+    assert.deepEqual(teach(l, { id: '2', at: 1, log: redLog(...tracked) }, tracked), []);
+    assert.deepEqual(teach(l, { id: '3', at: 1, log: redLog('t1.js') }, tracked), ['t1.js']);
+    assert.deepEqual(teach(l, { id: '3', at: 1, log: redLog('t1.js') }, tracked), []);
+    assert.deepEqual(l.tests, { 't1.js': { red: [1] } });
+    assert.deepEqual(forget(l, 31 * DAY).tests, {});
+    assert.equal(machineRed('AssertionError: 1 == 2'), false);
+  });
+  it('gives the reason in one line', () => assert.equal(reason('noise\n  AssertionError [ERR]: totals differ\nmore'), 'AssertionError [ERR]: totals differ'));
+
+  it('knows nothing at first and lets the push go', () => {
+    const r = cli(make(), ['check']);
+    assert.equal(r.code, 0); assert.match(r.out, /nothing to ask first/);
+  });
+  it('stops on a test that broke before and is red again, with the reason and the command', () => {
+    const d = make();
+    assert.match(cli(d, ['learn'], { input: redLog('/home/runner/work/x/x/test/b.test.js') }).out, /learned test\/b\.test\.js/);
+    const r = cli(d, ['check']);
+    assert.equal(r.code, 1); assert.match(r.out, /test\/b\.test\.js is red: .*totals differ/); assert.match(r.out, /node --test test\/b\.test\.js/);
+  });
+  it('lets it go once the test is mended', () => {
+    const d = make({ 'test/b.test.js': PASS });
+    cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    const r = cli(d, ['check']);
+    assert.equal(r.code, 0); assert.match(r.out, /1 of 1 ran/);
+  });
+  it('does not stop on a test that is red once and green the next time', () => {
+    const d = make({ 'test/b.test.js': "import {existsSync, writeFileSync} from 'node:fs'; if (!existsSync('.git/once')) { writeFileSync('.git/once', ''); throw new Error('flaky'); }\n" });
+    cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    assert.equal(cli(d, ['check']).code, 0);
+    assert.ok(existsSync(join(d, '.git', 'once')));
+  });
+  it('does not stop on a test that cannot start here', () => {
+    const d = make({ 'test/b.test.js': "import 'not-installed-here';\n" });
+    cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    assert.equal(cli(d, ['check']).code, 0);
+  });
+  it('keeps to its budget and says so', () => {
+    const d = make({ 'test/b.test.js': 'setInterval(() => {}, 1000);\n', 'make-no-deployment-mistakes.json': '{"budget":4,"perTest":60}' });
+    cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    const t = Date.now(); const r = cli(d, ['check']);
+    assert.equal(r.code, 0); assert.match(r.out, /out of its/); assert.ok(Date.now() - t < 30000, `${Date.now() - t} ms`);
+  });
+  it('remembers a test over its own limit as slow and leaves it to CI', () => {
+    const d = make({ 'test/b.test.js': 'setInterval(() => {}, 1000);\n', 'make-no-deployment-mistakes.json': '{"budget":50,"perTest":2}' });
+    cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    assert.equal(cli(d, ['check']).code, 0);
+    assert.ok(ledgerOf(d).tests['test/b.test.js'].slow);
+  });
+  it('run passes your command through, keeps its exit code and learns from a red', () => {
+    const d = make();
+    const r = cli(d, ['run', '--', 'node', '--test', 'test/b.test.js']);
+    assert.equal(r.code, 1); assert.match(r.out, /totals differ/); assert.match(r.out, /learned test\/b\.test\.js/);
+    assert.equal(cli(d, ['run', '--', 'node', '--test', 'test/a.test.js']).code, 0);
+    assert.deepEqual(Object.keys(ledgerOf(d).tests), ['test/b.test.js']);
+  });
+  it('quick checks from make-no-deployment-mistakes.json stop it too', () => {
+    const d = make({ 'make-no-deployment-mistakes.json': JSON.stringify({ checks: [{ name: 'lint', run: 'node -e "process.exit(1)"', fix: 'npm run lint -- --fix' }] }) });
+    const r = cli(d, ['check']);
+    assert.equal(r.code, 1); assert.match(r.out, /lint is red/); assert.match(r.out, /npm run lint -- --fix/);
+  });
+  it('says when the branch does not merge, and stops only when asked to', () => {
+    const d = make({ 'f.txt': 'one\n' });
+    git(d, 'checkout', '-qb', 'work'); writeFileSync(join(d, 'f.txt'), 'two\n'); git(d, 'commit', '-qam', 'w');
+    git(d, 'checkout', '-q', 'main'); writeFileSync(join(d, 'f.txt'), 'three\n'); git(d, 'commit', '-qam', 'm');
+    git(d, 'remote', 'add', 'origin', d); git(d, 'fetch', '-q', 'origin'); git(d, 'checkout', '-q', 'work');
+    writeFileSync(join(d, 'make-no-deployment-mistakes.json'), '{"base":"origin/main"}');
+    const r = cli(d, ['check']); assert.equal(r.code, 0); assert.match(r.out, /does not merge with origin\/main: f\.txt/);
+    writeFileSync(join(d, 'make-no-deployment-mistakes.json'), '{"base":"origin/main","merge":"refuse"}');
+    assert.equal(cli(d, ['check']).code, 1);
+  });
+  it('learns from GitHub Actions through gh, once per run', { skip: process.platform === 'win32' && 'the stand-in for gh is a shell script' }, () => {
+    const d = make(); const bin = join(base, 'bin'); mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'gh'), `#!/bin/sh\nif [ "$2" = list ]; then echo '[{"databaseId":7,"createdAt":"${new Date().toISOString()}"}]'; else printf 'ci\\ttest\\t2026-12-01T10:00:00.1Z test at /home/runner/work/x/x/test/b.test.js:1:1\\n'; fi\n`);
+    chmodSync(join(bin, 'gh'), 0o755);
+    const e = { env: { PATH: `${bin}${delimiter}${process.env.PATH}` } };
+    assert.match(cli(d, ['learn', '--github'], e).out, /read 1 red run, learned test\/b\.test\.js/);
+    assert.match(cli(d, ['learn', '--github'], e).out, /read 0 red runs/);
+  });
+  it('the hook stops a real push, and is skipped, removed and kept off a hook that is not its own', () => {
+    const d = make(); const remote = join(base, `remote${n++}`); git(base, 'init', '-q', '--bare', remote); git(d, 'remote', 'add', 'origin', remote);
+    cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    assert.equal(cli(d, ['install']).code, 0);
+    const push = (o = {}) => spawnSync('git', ['push', 'origin', 'main'], { cwd: d, encoding: 'utf8', env: { ...env, ...o } });
+    const stopped = push(); assert.notEqual(stopped.status, 0); assert.match(stopped.stdout + stopped.stderr, /test\/b\.test\.js is red/);
+    assert.equal(push({ MNDM_SKIP: '1' }).status, 0);
+    cli(d, ['uninstall']); assert.ok(!existsSync(join(d, '.git', 'hooks', 'pre-push')));
+    writeFileSync(join(d, '.git', 'hooks', 'pre-push'), '#!/bin/sh\nexit 0\n');
+    assert.equal(cli(d, ['install']).code, 2); assert.equal(readFileSync(join(d, '.git', 'hooks', 'pre-push'), 'utf8'), '#!/bin/sh\nexit 0\n');
+  });
+  it('before starts the deploy only when nothing is red', () => {
+    const d = make({ 'deploy.js': "import {writeFileSync} from 'node:fs'; writeFileSync('live', '');\n" });
+    cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    assert.equal(cli(d, ['before', '--', 'node', 'deploy.js']).code, 1); assert.ok(!existsSync(join(d, 'live')));
+    writeFileSync(join(d, 'test', 'b.test.js'), PASS);
+    assert.equal(cli(d, ['before', '--', 'node', 'deploy.js']).code, 0); assert.ok(existsSync(join(d, 'live')));
+  });
+  it('Claude Code: stops a merge request and a deploy, learns from a red run, and does nothing where it was not turned on', () => {
+    const d = make({ 'make-no-deployment-mistakes.json': '{"deploy":["npm run deploy"]}' });
+    const hook = (hook_event_name, command, more) => cli(d, ['claude-hook'], { input: JSON.stringify({ hook_event_name, cwd: d, tool_use_id: command, tool_input: { command }, ...more }) });
+    const red = { error: `Exit code 1\n${redLog('test/b.test.js')}` };
+    hook('PostToolUseFailure', 'npm test', red);
+    assert.ok(!existsSync(join(d, '.git', 'make-no-deployment-mistakes', 'ledger.json')), 'learned in a repo where it is off');
+    cli(d, ['install']);
+    hook('PostToolUseFailure', 'npm test', red);
+    for (const c of ['gh pr create --fill', 'npm run deploy']) {
+      const o = JSON.parse(hook('PreToolUse', c).out).hookSpecificOutput;
+      assert.equal(o.permissionDecision, 'deny'); assert.match(o.permissionDecisionReason, /test\/b\.test\.js is red/);
+    }
+    assert.equal(hook('PreToolUse', 'ls').out, '');
+    cli(d, ['uninstall']);
+    assert.equal(hook('PreToolUse', 'gh pr create').out, '');
+    assert.equal(cli(d, ['claude-hook'], { input: 'not json' }).code, 0);
+  });
+  it('a test run from the hook does not see the git folder of the push', () => {
+    const d = make({ 'test/b.test.js': "import {test} from 'node:test'; import assert from 'node:assert'; test('t', () => assert.equal(process.env.GIT_DIR, undefined));\n" });
+    cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    assert.match(cli(d, ['check'], { env: { GIT_DIR: join(d, '.git') } }).out, /1 of 1 ran/);
+  });
+  it('fails open: no repo, or a broken make-no-deployment-mistakes.json', () => {
+    const none = join(base, 'none'); mkdirSync(none);
+    assert.equal(cli(none, ['check'], { env: { GIT_CEILING_DIRECTORIES: base } }).code, 0);
+    const r = cli(make({ 'make-no-deployment-mistakes.json': '{oops' }), ['check']);
+    assert.equal(r.code, 0); assert.match(r.out, /not valid JSON/);
+  });
+});

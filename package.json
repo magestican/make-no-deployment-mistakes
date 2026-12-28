@@ -1,0 +1,12 @@
+{
+  "name": "make-no-deployment-mistakes",
+  "version": "1.0.0",
+  "description": "Before a push, a merge request or a deploy, run the few tests that went red here lately. Know in seconds what CI would tell you later.",
+  "type": "module",
+  "bin": { "make-no-deployment-mistakes": "make-no-deployment-mistakes.js" },
+  "files": ["make-no-deployment-mistakes.js", "lib.js"],
+  "license": "MIT",
+  "repository": "github:magestican/make-no-deployment-mistakes",
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test test/make-no-deployment-mistakes.test.js", "mutate": "node test/mutate.js" }
+}

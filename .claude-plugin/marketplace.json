@@ -1,0 +1,12 @@
+{
+  "name": "make-no-deployment-mistakes",
+  "owner": { "name": "magestican", "url": "https://github.com/magestican" },
+  "description": "Runs the tests that broke lately before a merge request or a deploy",
+  "plugins": [
+    {
+      "name": "make-no-deployment-mistakes",
+      "source": "./",
+      "description": "Before a merge request or a deploy, runs the few tests that went red in this repo lately and tells Claude what to fix."
+    }
+  ]
+}

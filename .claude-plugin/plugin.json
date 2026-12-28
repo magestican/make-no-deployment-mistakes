@@ -1,0 +1,10 @@
+{
+  "name": "make-no-deployment-mistakes",
+  "version": "1.0.0",
+  "description": "Before a merge request or a deploy, runs the few tests that went red in this repo lately and tells Claude what to fix.",
+  "author": { "name": "magestican", "url": "https://github.com/magestican" },
+  "homepage": "https://github.com/magestican/make-no-deployment-mistakes",
+  "repository": "https://github.com/magestican/make-no-deployment-mistakes",
+  "license": "MIT",
+  "keywords": ["tests", "ci", "deploy", "pull-request", "hooks"]
+}
