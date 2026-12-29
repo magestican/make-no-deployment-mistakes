@@ -99,6 +99,18 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
     await cli(d, ['learn'], { input: redLog('test/b.test.js') });
     assert.equal((await cli(d, ['check'])).code, 0);
   });
+  it("runs a worktree's python tests with the venv of the main checkout, its own first", async () => {
+    // Magestican DJ 2026-12-30: a venv is not in git, so in a worktree 0 of 12 test files ran, "cannot start here"
+    const d = make({ '.gitignore': '.venv\n', 'tests/test_x.py': '' }); const w = `${d}-wt`;
+    git(d, 'worktree', 'add', '-q', w);
+    const py = process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python';
+    // node stands in for python: it refuses `-m pytest`, and the command in the message names which one was started
+    const venv = (at) => { mkdirSync(dirname(join(at, py)), { recursive: true }); cpSync(process.execPath, join(at, py)); };
+    await cli(d, ['learn'], { input: 'FAILED tests/test_x.py::t - boom' });
+    venv(d); const main = (await cli(w, ['check'])).out.replace(/\\/g, '/');
+    venv(w); const own = (await cli(w, ['check'])).out.replace(/\\/g, '/');
+    assert.match(main, new RegExp(`run it alone: \\S*/r\\d+/${py}`)); assert.match(own, new RegExp(`run it alone: \\S*/r\\d+-wt/${py}`));
+  });
   it('keeps to its budget and says so', async () => {
     const d = make({ 'test/b.test.js': 'setInterval(() => {}, 1000);\n', 'make-no-deployment-mistakes.json': '{"budget":4,"perTest":60}' });
     await cli(d, ['learn'], { input: redLog('test/b.test.js') });

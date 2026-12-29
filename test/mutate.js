@@ -19,6 +19,8 @@ const FAULTS = [
   ['a red test stops nothing', S, "red.push({ what: `${f} is red`", "[].push({ what: `${f} is red`"],
   ['one flaky red stops the push', S, 'x = await go(); // red once', '// red once'],
   ['a test that cannot start stops the push', S, ' || cannotJudge(x.out)', ''],
+  ['a worktree has no python', S, '[r.root, dirname(dirname(r.dir))].flatMap', '[r.root].flatMap'],
+  ["a worktree's own python is passed over", S, '[r.root, dirname(dirname(r.dir))].flatMap', '[dirname(dirname(r.dir)), r.root].flatMap'],
   ['the budget is soft', S, 'bell = setTimeout(ok, budget)', 'bell = setTimeout(ok, budget * 100)'],
   ['a slow test is not remembered', S, 'e.slow = Date.now();', ';'],
   ['one slow run sets a test aside', S, 'if (e.late) e.slow', 'if (true) e.slow'],

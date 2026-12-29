@@ -123,7 +123,8 @@ function command(r, file) {
   const own = r.conf.runners.find((x) => new RegExp(x.match).test(file));
   if (own) return [own.command[0], own.command.slice(1).map((a) => a.replaceAll('{file}', file))];
   if (file.endsWith('.py')) {
-    const venv = ['.venv/Scripts/python.exe', '.venv/bin/python'].map((p) => join(r.root, p)).find((p) => existsSync(p));
+    // a venv is not in git, so a worktree has none: then the one of the main checkout, beside the shared .git
+    const venv = [r.root, dirname(dirname(r.dir))].flatMap((d) => ['.venv/Scripts/python.exe', '.venv/bin/python'].map((p) => join(d, p))).find((p) => existsSync(p));
     return [venv ?? (process.platform === 'win32' ? 'python' : 'python3'), ['-m', 'pytest', '-q', '-x', file]];
   }
   const bin = (...p) => { const f = join(r.root, 'node_modules', ...p); return existsSync(f) ? f : null; };
