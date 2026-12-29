@@ -74,7 +74,7 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
 
   it('knows nothing at first and lets the push go', () => {
     const r = cli(make(), ['check']);
-    assert.equal(r.code, 0); assert.match(r.out, /nothing to ask first/);
+    assert.equal(r.code, 0); assert.match(r.out, /NOTHING WAS TESTED/);
   });
   it('stops on a test that broke before and is red again, with the reason and the command', () => {
     const d = make();

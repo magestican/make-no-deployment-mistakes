@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Make No Deployment Mistakes: before a push, a merge request or a deploy, run the few tests that went red here lately. README.md says why.
+// Make No Deployment Mistakes: before a push, a merge request or a deploy, look at the change for what usually breaks
+// and run the tests nearest to it, and those that went red here lately. README.md says why.
 // It fails open: a fault in here, or a spent budget, never stops a push. Only a real red does (exit 1).
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -7,10 +8,11 @@ import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFil
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cannotJudge, elsewhere, forget, machineRed, namedIn, rank, reason, teach } from './lib.js';
+import { HEAVY, look } from './rules.js';
 
 const SELF = fileURLToPath(import.meta.url);
 const HOOK_MARK = '# make-no-deployment-mistakes pre-push hook';
-const DEFAULTS = { budget: 60, perTest: 20, max: 12, parallel: 3, github: false, merge: 'warn', base: '', deploy: [], checks: [], runners: [], skip: [] };
+const DEFAULTS = { budget: 60, perTest: 20, max: 12, parallel: 3, github: false, merge: 'warn', base: '', deploy: [], checks: [], runners: [], skip: [], look: true };
 const SPEC = '--test-reporter=spec'; // the same words in the reason on every Node
 const GIT_MS = Number(process.env.MNDM_GIT_MS) || 15000;
 const END_MS = Number(process.env.MNDM_END_MS) || 0; // only for the tests: how long after the list the kill comes
@@ -132,12 +134,26 @@ function command(r, file) {
   return /\.[cm]?js$/.test(file) ? [process.execPath, ['--test', SPEC, file]] : null;
 }
 
+/** The commit this work left the default branch at: the nearest of the branches it can have come from. '' when there is none. */
+async function startOf(r) {
+  const refs = (await r.git(['for-each-ref', '--format=%(refname:short)', 'refs/remotes'])).out.split(/\r?\n/).filter((x) => /^[^/]+\/(main|master|develop|trunk)$/.test(x));
+  const from = r.conf.base ? [r.conf.base] : refs;
+  let best = ''; let least = Infinity;
+  for (const ref of from.slice(0, 6)) {
+    const m = await r.git(['merge-base', ref, 'HEAD']);
+    if (m.code !== 0) continue;
+    const n = Number((await r.git(['rev-list', '--count', `${m.out.trim()}..HEAD`])).out);
+    if (n < least) { least = n; best = m.out.trim(); }
+  }
+  return best;
+}
+
 export async function check(r, say = console.log) {
   const t0 = Date.now();
   const budget = r.conf.budget * 1000;
   const left = () => budget - (Date.now() - t0);
   const ledger = forget(load(r), t0);
-  const red = []; const notes = []; const aside = []; let asked = 0; let asleep = []; let whole = false; let named = [];
+  const red = []; const notes = []; const aside = []; let asked = 0; let asleep = []; let whole = false; let named = []; let seen = null; let broke = 0;
 
   async function learned() {
     if (r.conf.github) {
@@ -145,7 +161,17 @@ export async function check(r, say = console.log) {
       if (g.error) notes.push(`could not read GitHub's runs: ${g.error}`);
     }
     const here = (f) => r.tracked.has(f) && existsSync(join(r.root, f)) && !r.conf.skip.some((s) => new RegExp(s).test(f));
-    named = rank(ledger.tests, t0, r.conf.max).filter(here);
+    if (r.conf.look) {
+      const from = await startOf(r);
+      const read = (f) => { try { const s = readFileSync(join(r.root, f), 'utf8'); return s.length < 400000 ? s : ''; } catch { return ''; } };
+      if (from) seen = await look({ git: (a) => r.git(a, Math.max(1000, left() / 2)), read, from, max: r.conf.max });
+      for (const x of seen?.say ?? []) notes.push(`look at this: ${x.what}`);
+    }
+    const past = rank(ledger.tests, t0, r.conf.max).filter(here);
+    broke = past.length;
+    // what the change touches first, then what broke here lately; turn by turn, so that neither pushes the other out
+    const nearest = (seen?.near ?? []).filter((f) => here(f) && !ledger.tests[f]?.slow && !HEAVY.test(readFileSync(join(r.root, f), 'utf8')));
+    named = [...new Set(Array.from({ length: r.conf.max }, (_, k) => [nearest[k], past[k]]).flat().filter(Boolean))].slice(0, r.conf.max);
     asleep = rank(ledger.tests, t0, r.conf.max, true).filter(here);
     for (const f of asleep) aside.push(`${f} (slow lately)`);
     let i = 0;
@@ -157,9 +183,10 @@ export async function check(r, say = console.log) {
         if (left() < 1500) { aside.push(`${f} (no time left)`); continue; }
         const go = () => run(how[0], how[1], { cwd: r.root, ms: r.conf.perTest * 1000 });
         let x = await go();
-        const e = ledger.tests[f];
+        const e = ledger.tests[f] ?? {}; // a test that never broke here is remembered only for being slow
         if (x.late) { // once can be a busy machine; twice in a row is a slow test
-          if (e.late) e.slow = Date.now(); else e.late = true;
+          if (e.late) e.slow = Date.now(); else e.late = Date.now();
+          ledger.tests[f] ??= { red: [], ...e };
           aside.push(`${f} (over ${r.conf.perTest} s)`);
           continue;
         }
@@ -206,7 +233,7 @@ export async function check(r, say = console.log) {
   const s = Math.max(1, Math.round((Date.now() - t0) / 1000));
   save(r, ledger); // also when time ran out: which test was slow is worth knowing next time
   mkdirSync(r.dir, { recursive: true });
-  appendFileSync(join(r.dir, 'checks.jsonl'), `${JSON.stringify({ t: new Date(t0).toISOString(), s, whole, asked, red: red.map((x) => x.what) })}\n`);
+  appendFileSync(join(r.dir, 'checks.jsonl'), `${JSON.stringify({ t: new Date(t0).toISOString(), s, whole, asked, changed: seen?.changed.length ?? null, warned: seen?.say.map((x) => x.what) ?? [], red: red.map((x) => x.what) })}\n`);
   for (const n of notes) say(`make-no-deployment-mistakes note: ${n}`);
   if (red.length) {
     say(`make-no-deployment-mistakes: RED in ${s} s. This would most likely fail in CI too:`);
@@ -214,10 +241,12 @@ export async function check(r, say = console.log) {
     return 1;
   }
   const quicks = r.conf.checks.length ? ` and ${r.conf.checks.length} quick check${r.conf.checks.length > 1 ? 's' : ''}` : '';
+  const why = !seen ? 'no main branch to compare with, so the change was not looked at' : !seen.changed.length ? 'nothing changed against the main branch' : `${seen.changed.length} changed files looked at`;
+  const warned = seen?.say.length ? `, ${seen.say.length} thing${seen.say.length > 1 ? 's' : ''} to look at above` : '';
   if (!whole) say(`make-no-deployment-mistakes: out of its ${s} s and nothing red so far. Going on.`);
-  else if (aside.length) say(`make-no-deployment-mistakes: nothing red in ${s} s, but not everything could be asked. Tests that broke here lately: ${asked} of ${named.length + asleep.length} ran. Left to CI: ${aside.slice(0, 5).join(', ')}${aside.length > 5 ? ` and ${aside.length - 5} more` : ''}.`);
-  else if (!named.length && !quicks) say('make-no-deployment-mistakes: no test went red here in the last 30 days, so there is nothing to ask first.');
-  else say(`make-no-deployment-mistakes: ok in ${s} s. Tests that broke here lately: ${asked} of ${named.length} ran${quicks}, all green.`);
+  else if (aside.length) say(`make-no-deployment-mistakes: nothing red in ${s} s, but not everything could be asked. ${why}${warned}; ${asked} of ${named.length + asleep.length} ran. Left to CI: ${aside.slice(0, 5).join(', ')}${aside.length > 5 ? ` and ${aside.length - 5} more` : ''}.`);
+  else if (!named.length && !quicks) say(`make-no-deployment-mistakes: NOTHING WAS TESTED. ${why}${warned}; no test stands near it and none is known to have broken here.`);
+  else say(`make-no-deployment-mistakes: nothing red in ${s} s. ${why}${warned}; ${asked} of ${named.length} ran${quicks}, green (${named.length - Math.min(broke, named.length)} near the change, ${Math.min(broke, named.length)} that broke here lately).`);
   return 0;
 }
 
@@ -313,7 +342,7 @@ async function main([verb, ...rest]) {
     // a copy of its own, so that the hook does not depend on where this was run from (npx cleans its folder)
     const copy = join(r.dir, 'bin', 'make-no-deployment-mistakes.js').replace(/\\/g, '/');
     mkdirSync(dirname(copy), { recursive: true });
-    if (resolve(copy) !== resolve(SELF)) for (const f of ['make-no-deployment-mistakes.js', 'lib.js']) copyFileSync(join(dirname(SELF), f), join(dirname(copy), f));
+    if (resolve(copy) !== resolve(SELF)) for (const f of ['make-no-deployment-mistakes.js', 'lib.js', 'rules.js']) copyFileSync(join(dirname(SELF), f), join(dirname(copy), f));
     writeFileSync(join(dirname(copy), 'package.json'), '{"type":"module"}');
     writeFileSync(join(r.dir, 'on'), '');
     const call = `node "${copy}" check --hook`;

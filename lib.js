@@ -61,7 +61,8 @@ export function reason(out) {
 export function forget(ledger, now) {
   for (const [f, e] of Object.entries(ledger.tests)) {
     e.red = e.red.filter((t) => now - t < REMEMBER_MS);
-    if (!e.red.length) delete ledger.tests[f];
+    if (now - e.late > 3 * DAY) delete e.late;
+    if (!e.red.length && !e.late && !(now - e.slow < 3 * DAY)) delete ledger.tests[f]; // a slow test near a change need never have broken
   }
   ledger.runs = ledger.runs.filter((r) => now - r.at < 2 * REMEMBER_MS);
   return ledger;
