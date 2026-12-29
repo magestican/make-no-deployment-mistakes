@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { startOf } from '../make-no-deployment-mistakes.js';
 import { HEAVY, canRun, isTest, look } from '../rules.js';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'make-no-deployment-mistakes.js');
@@ -90,6 +91,13 @@ describe('the tests near a change', { concurrency: 4 }, () => {
     const answers = { diff: 'M\tgames/ants/src/audio.js', 'ls-files': games.flatMap((g) => [`games/${g}/src/audio.js`, `games/${g}/src/sound.test.js`]).join('\n'), grep: games.map((g) => `games/${g}/src/sound.test.js:audio.js`).join('\n') };
     const r = await look({ git: async (a) => ({ code: 0, out: answers[a[2]] }), from: 'x' });
     assert.deepEqual(r.near, ['games/ants/src/sound.test.js']);
+  });
+  it('a git that is too slow is not a repo without a main branch', async () => {
+    const answers = { 'for-each-ref': 'origin/main\nforge/main\n', 'merge-base': 'aaa\n', 'rev-list': '1\n' }; let far = 0;
+    const r = (slow) => ({ conf: {}, git: async ([a]) => (a === slow ? { code: null, late: true, out: '' } : { code: 0, out: a === 'merge-base' ? `b${far++}\n` : answers[a] }) });
+    for (const slow of Object.keys(answers)) await assert.rejects(startOf(r(slow)), /no answer/, slow);
+    assert.match(await startOf(r('')), /^b\d+$/);
+    assert.equal(await startOf({ conf: {}, git: async () => ({ code: 0, out: '' }) }), '');
   });
   it('knows a test it can run from what only stands among the tests', () => {
     for (const f of ['test/a.test.js', 'src/a.spec.tsx', 'tests/test_a.py', 'pkg/a_test.py']) assert.ok(canRun(f) && isTest(f), f);

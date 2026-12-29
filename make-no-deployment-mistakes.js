@@ -136,13 +136,15 @@ function command(r, file) {
 }
 
 /** The commit this work left the default branch at: the nearest of the branches it can have come from. '' when there is none. */
-async function startOf(r) {
-  const refs = (await r.git(['for-each-ref', '--format=%(refname:short)', 'refs/remotes'])).out.split(/\r?\n/).filter((x) => /^[^/]+\/(main|master|develop|trunk)$/.test(x));
+export async function startOf(r) {
+  // a git that did not answer is not a repo without a main branch
+  const git = async (args) => { const x = await r.git(args); if (x.late) throw new Error('no answer'); return x; };
+  const refs = (await git(['for-each-ref', '--format=%(refname:short)', 'refs/remotes'])).out.split(/\r?\n/).filter((x) => /^[^/]+\/(main|master|develop|trunk)$/.test(x));
   const from = r.conf.base ? [r.conf.base] : refs;
-  const bases = await Promise.all(from.slice(0, 6).map(async (ref) => { const m = await r.git(['merge-base', ref, 'HEAD']); return m.code === 0 ? m.out.trim() : ''; }));
+  const bases = await Promise.all(from.slice(0, 6).map(async (ref) => { const m = await git(['merge-base', ref, 'HEAD']); return m.code === 0 ? m.out.trim() : ''; }));
   const all = [...new Set(bases.filter(Boolean))];
   if (all.length < 2) return all[0] ?? '';
-  const far = await Promise.all(all.map(async (b) => { const n = await r.git(['rev-list', '--count', `${b}..HEAD`]); return n.code === 0 ? Number(n.out) : Infinity; }));
+  const far = await Promise.all(all.map(async (b) => { const n = await git(['rev-list', '--count', `${b}..HEAD`]); return n.code === 0 ? Number(n.out) : Infinity; }));
   return all[far.indexOf(Math.min(...far))];
 }
 
@@ -160,10 +162,9 @@ export async function check(r, say = console.log) {
     }
     const here = (f) => r.tracked.has(f) && existsSync(join(r.root, f)) && !r.conf.skip.some((s) => new RegExp(s).test(f));
     if (r.conf.look) {
-      const from = await startOf(r);
       // an answer that did not come is not an empty one
       const git = async (a) => { const x = await r.git(a, Math.max(1000, left() / 2)); if (x.code !== 0 && x.code !== 1) throw new Error('no answer'); return x; };
-      if (from) try { seen = await look({ git, from, max: r.conf.max }); } catch { mute = true; }
+      try { const from = await startOf(r); if (from) seen = await look({ git, from, max: r.conf.max }); } catch { mute = true; }
     }
     const past = rank(ledger.tests, t0, r.conf.max).filter(here);
     broke = past.length;
