@@ -289,7 +289,7 @@ async function main([verb, ...rest]) {
     if (process.env.MNDM_SKIP) { console.log('make-no-deployment-mistakes: skipped (MNDM_SKIP is set)'); return 0; }
     const r = await repo();
     const more = Number(rest[rest.indexOf('--seconds') + 1]); // a slow machine, or a deploy that is worth the wait
-    if (rest.includes('--seconds') && more > 0) { r.conf.budget = more; r.conf.perTest = Math.max(r.conf.perTest, more / 3); }
+    if (rest.includes('--seconds') && more > 0) { r.conf.budget = more; r.conf.perTest = Math.max(r.conf.perTest, Math.round(more / 3)); }
     if (rest.includes('--hook')) {
       const refs = (await readStdin()).split('\n').map((l) => l.trim().split(/\s+/)).filter((l) => l.length === 4);
       const sent = refs.filter((l) => !/^0+$/.test(l[1])).map((l) => l[1]);
