@@ -43,6 +43,16 @@ const FAULTS = [
   ['Claude Code: a deploy is not asked', S, ' && !r.conf.deploy.some((d) => new RegExp(d).test(line))', ''],
   ['a HEAD that git did not give waves the push through', L, "head !== '' && ", ''],
   ['a slow git is taken for an empty answer', S, "if (x.late) throw new Error('git did not answer in time'); ", ''],
+  ['time limit: the first red file is blamed', L, 'all.findLast((p) => p.at < m.index)?.file', 'all[0]?.file'],
+  ['time limit: a stopped test is dropped', L, '(ledger.limits ??= {})[f] = { ms, at };', ''],
+  ['time limit: a stopped test is told for ever', L, 'now - l.at > 7 * DAY', 'false'],
+  ['time limit: the default is not named', L, 'unset.push(file)', 'void file'],
+  ['time limit: a limit set elsewhere is not seen', L, 'if (all.some(({ text }) => ELSEWHERE.test(text))) return null;', ''],
+  ['time limit: a close call is not named', L, 'ms < limit && ms >= limit / 4', 'false'],
+  ['time limit: a test with a limit of its own is named', L, 'ms < limit && ', ''],
+  ['time limit: the check keeps the default to itself', S, 'if (limit?.unset.length) notes.push(', 'if (false) notes.push('],
+  ['time limit: the check keeps a stopped test to itself', S, 'for (const [f, l] of stopped) notes.push(', 'for (const [f, l] of []) notes.push('],
+  ['time limit: the check keeps a close call to itself', S, 'if (close) notes.push(', 'if (false) notes.push('],
   ['uninstall leaves it on', S, "rmSync(join(r.dir, 'on'), { force: true });", ''],
 ];
 const one = ([name, file, a, b]) => new Promise((done) => {

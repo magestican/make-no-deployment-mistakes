@@ -16,13 +16,40 @@ const SEEN = [
   /^(?:FAILED|ERROR) ([^\s:]+\.py)\b/gm, // pytest
   /^\s*FAIL\s+(?:\|?[\w@/-]+\|?\s+)?([^\s]+\.[cm]?[jt]sx?)\b/gm, // jest, vitest
 ];
+const places = (text) => SEEN.flatMap((re) => [...text.matchAll(re)].map((m) => ({ at: m.index, file: m[1].replace(/\\/g, '/').replace(/^\.\//, '') })));
 /** The test files a red log names, spelled as the log spells them. */
-export function namedIn(log) {
-  const text = plain(log);
-  const out = new Set();
-  for (const re of SEEN) for (const m of text.matchAll(re)) out.add(m[1].replace(/\\/g, '/').replace(/^\.\//, ''));
-  return [...out];
+export const namedIn = (log) => [...new Set(places(plain(log)).map((p) => p.file))];
+
+// Time limits. A test that is stopped by its limit always reads as taking about its limit, so the log cannot say how much it was short.
+// Measured on 1,625 tests: the slowest green run took 4 times the usual one for half of them, 16 times for one in ten.
+const STOPPED = /(?:Test|Hook) timed out in (\d+)ms|Exceeded timeout of (\d+) ms|test timed out after (\d+)ms/g;
+/** The tests that their own limit stopped: the file named last before the message. */
+export function stoppedIn(log) {
+  const text = plain(log); const all = places(text).sort((a, b) => a.at - b.at); const out = new Map();
+  for (const m of text.matchAll(STOPPED)) {
+    const file = all.findLast((p) => p.at < m.index)?.file;
+    if (file) out.set(file, { file, ms: Number(m[1] ?? m[2] ?? m[3]) });
+  }
+  return [...out.values()];
 }
+const ELSEWHERE = /jest\.setTimeout\(|vi\.setConfig\(|--test-?[tT]imeout/;
+/** The limit a repo gives each vitest or jest test, and the settings that leave it at the default of 5 s. null: it cannot be told. */
+export function limitOf(all) {
+  if (all.some(({ text }) => ELSEWHERE.test(text))) return null;
+  const unset = []; let ms = Infinity;
+  for (const { file, text } of all) {
+    if (!/(^|\/)(vitest|vite|jest)\.config\.\w+$/.test(file) || (/(^|\/)vite\.config/.test(file) && !/\btest\s*:/.test(text))) continue;
+    const set = /\btestTimeout\b/.test(text);
+    if (!set && /mergeConfig|\b(projects|workspace|extends)\b|\bpreset\b(?!['"]?\s*:\s*['"]ts-jest)/.test(text)) continue; // it may be set where this points to
+    const n = /\btestTimeout["']?\s*:\s*([\d_]+)(?:\s*\*\s*([\d_]+))?/.exec(text);
+    if (set && !n) continue;
+    if (!set) unset.push(file);
+    ms = Math.min(ms, set ? Number(n[1].replaceAll('_', '')) * Number((n[2] ?? '1').replaceAll('_', '')) : 5000);
+  }
+  return ms === Infinity ? null : { ms, unset };
+}
+/** The slowest green test that used a quarter of its limit or more, in ms; 0 when all have room. Over the limit = it has one of its own. */
+export const closeTo = (out, limit) => Math.max(0, ...[...plain(out).matchAll(/^\s*[✓√] (?!.*\(\d+ tests?\b).+?\s\(?(\d+) ?ms\)?\s*$/gm)].map((m) => Number(m[1])).filter((ms) => ms < limit && ms >= limit / 4));
 
 /** The tracked file a log means: a CI log names /home/runner/work/app/app/test/a.test.js for test/a.test.js. */
 export function toTracked(name, tracked) {
@@ -63,6 +90,7 @@ export function forget(ledger, now) {
     e.red = e.red.filter((t) => now - t < REMEMBER_MS);
     if (!e.red.length) delete ledger.tests[f];
   }
+  for (const [f, l] of Object.entries(ledger.limits ?? {})) if (now - l.at > 7 * DAY) delete ledger.limits[f];
   ledger.runs = ledger.runs.filter((r) => now - r.at < 2 * REMEMBER_MS);
   return ledger;
 }
@@ -72,6 +100,10 @@ export function teach(ledger, { id, at, log }, tracked) {
   if (ledger.runs.some((r) => r.id === id)) return [];
   const files = [...new Set(namedIn(log).map((n) => toTracked(n, tracked)).filter(Boolean))];
   ledger.runs.push({ id, at });
+  for (const { file, ms } of stoppedIn(log)) { // no word about the code, but one about the limit
+    const f = toTracked(file, tracked);
+    if (f) (ledger.limits ??= {})[f] = { ms, at };
+  }
   if (machineRed(log) || files.length > TOO_MANY) return [];
   for (const f of files) (ledger.tests[f] ??= { red: [] }).red.push(at);
   return files;
