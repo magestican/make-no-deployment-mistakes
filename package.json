@@ -1,7 +1,7 @@
 {
   "name": "make-no-deployment-mistakes",
   "version": "1.1.0",
-  "description": "Before a push, a merge request or a deploy, look at the change for what usually breaks and run the tests nearest to it. Know in seconds what CI would tell you later.",
+  "description": "Before a push, a merge request or a deploy, run the tests nearest to your change and those that went red here lately. Know in seconds what CI would tell you later.",
   "type": "module",
   "bin": { "make-no-deployment-mistakes": "make-no-deployment-mistakes.js" },
   "files": ["make-no-deployment-mistakes.js", "lib.js", "rules.js"],

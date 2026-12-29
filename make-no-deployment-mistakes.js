@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Make No Deployment Mistakes: before a push, a merge request or a deploy, look at the change for what usually breaks
-// and run the tests nearest to it, and those that went red here lately. README.md says why.
+// Make No Deployment Mistakes: before a push, a merge request or a deploy, run the tests nearest to the change
+// and those that went red here lately. README.md says why.
 // It fails open: a fault in here, or a spent budget, never stops a push. Only a real red does (exit 1).
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -57,29 +57,29 @@ function end(p) {
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE|PREFIX|OBJECT_DIRECTORY|COMMON_DIR)$/.test(k) && k !== 'NODE_TEST_CONTEXT'));
 
 /** Run a program with a time limit; at the limit its whole tree is ended. */
-function run(cmd, args, { cwd, ms, shell = false, echo = false }) {
+function run(cmd, args, { cwd, ms, shell = false, echo = false, apart = false }) {
   return new Promise((done) => {
-    let out = '';
+    let out = ''; let err = '';
     const p = spawn(cmd, args, { cwd, shell, windowsHide: true, env: { ...cleanEnv(), MNDM: '1' }, detached: process.platform !== 'win32' && !echo, stdio: [echo ? 'inherit' : 'ignore', 'pipe', 'pipe'] });
     p.born = Date.now();
-    const t = ms && setTimeout(() => { end(p); alive.delete(p); done({ code: null, out, late: true }); }, Math.max(1, ms));
+    const t = ms && setTimeout(() => { end(p); alive.delete(p); done({ code: null, out, err, late: true }); }, Math.max(1, ms));
     alive.add(p);
-    const take = (to) => (d) => { out = (out + d).slice(-4e6); if (echo) to.write(d); };
-    p.stdout.on('data', take(process.stdout));
-    p.stderr.on('data', take(process.stderr));
-    p.on('error', (e) => { alive.delete(p); clearTimeout(t); done({ code: null, out: String(e), late: false }); });
-    p.on('close', (code) => { alive.delete(p); clearTimeout(t); done({ code, out, late: false }); });
+    p.stdout.on('data', (d) => { out = (out + d).slice(-4e6); if (echo) process.stdout.write(d); });
+    // git warns there about line endings, in the middle of its answer: `apart` keeps the two from mixing
+    p.stderr.on('data', (d) => { if (apart) err = (err + d).slice(-4e6); else out = (out + d).slice(-4e6); if (echo) process.stderr.write(d); });
+    p.on('error', (e) => { alive.delete(p); clearTimeout(t); done({ code: null, out: String(e), err, late: false }); });
+    p.on('close', (code) => { alive.delete(p); clearTimeout(t); done({ code, out, err, late: false }); });
   });
 }
 
 /** Everything about the repo this is called in. The memory lives in .git: never committed, shared by all worktrees. */
 async function repo() {
   // what everything rests on: too slow an answer is said as that, never taken for an empty one
-  const must = async (args, cwd) => { const x = await run('git', args, { cwd, ms: GIT_MS }); if (x.late) throw new Error('git did not answer in time'); return x; };
+  const must = async (args, cwd) => { const x = await run('git', args, { cwd, ms: GIT_MS, apart: true }); if (x.late) throw new Error('git did not answer in time'); return x; };
   const top = await must(['rev-parse', '--show-toplevel'], process.cwd());
   if (top.code !== 0) throw new Error('not inside a git repository');
   const root = top.out.trim();
-  const at = (args, ms) => run('git', args, { cwd: root, ms: ms ?? GIT_MS });
+  const at = (args, ms) => run('git', args, { cwd: root, ms: ms ?? GIT_MS, apart: true });
   const dir = join(resolve(root, (await must(['rev-parse', '--git-common-dir'], root)).out.trim()), 'make-no-deployment-mistakes');
   const tracked = new Set((await must(['ls-files', '-z'], root)).out.split('\0').filter(Boolean));
   let conf = {};
@@ -138,14 +138,11 @@ function command(r, file) {
 async function startOf(r) {
   const refs = (await r.git(['for-each-ref', '--format=%(refname:short)', 'refs/remotes'])).out.split(/\r?\n/).filter((x) => /^[^/]+\/(main|master|develop|trunk)$/.test(x));
   const from = r.conf.base ? [r.conf.base] : refs;
-  let best = ''; let least = Infinity;
-  for (const ref of from.slice(0, 6)) {
-    const m = await r.git(['merge-base', ref, 'HEAD']);
-    if (m.code !== 0) continue;
-    const n = Number((await r.git(['rev-list', '--count', `${m.out.trim()}..HEAD`])).out);
-    if (n < least) { least = n; best = m.out.trim(); }
-  }
-  return best;
+  const bases = await Promise.all(from.slice(0, 6).map(async (ref) => { const m = await r.git(['merge-base', ref, 'HEAD']); return m.code === 0 ? m.out.trim() : ''; }));
+  const all = [...new Set(bases.filter(Boolean))];
+  if (all.length < 2) return all[0] ?? '';
+  const far = await Promise.all(all.map(async (b) => { const n = await r.git(['rev-list', '--count', `${b}..HEAD`]); return n.code === 0 ? Number(n.out) : Infinity; }));
+  return all[far.indexOf(Math.min(...far))];
 }
 
 export async function check(r, say = console.log) {
@@ -153,7 +150,7 @@ export async function check(r, say = console.log) {
   const budget = r.conf.budget * 1000;
   const left = () => budget - (Date.now() - t0);
   const ledger = forget(load(r), t0);
-  const red = []; const notes = []; const aside = []; let asked = 0; let asleep = []; let whole = false; let named = []; let seen = null; let broke = 0;
+  const red = []; const notes = []; const aside = []; let asked = 0; let asleep = []; let whole = false; let named = []; let seen = null; let mute = false; let broke = 0;
 
   async function learned() {
     if (r.conf.github) {
@@ -163,9 +160,9 @@ export async function check(r, say = console.log) {
     const here = (f) => r.tracked.has(f) && existsSync(join(r.root, f)) && !r.conf.skip.some((s) => new RegExp(s).test(f));
     if (r.conf.look) {
       const from = await startOf(r);
-      const read = (f) => { try { const s = readFileSync(join(r.root, f), 'utf8'); return s.length < 400000 ? s : ''; } catch { return ''; } };
-      if (from) seen = await look({ git: (a) => r.git(a, Math.max(1000, left() / 2)), read, from, max: r.conf.max });
-      for (const x of seen?.say ?? []) notes.push(`look at this: ${x.what}`);
+      // an answer that did not come is not an empty one
+      const git = async (a) => { const x = await r.git(a, Math.max(1000, left() / 2)); if (x.code !== 0 && x.code !== 1) throw new Error('no answer'); return x; };
+      if (from) try { seen = await look({ git, from, max: r.conf.max }); } catch { mute = true; }
     }
     const past = rank(ledger.tests, t0, r.conf.max).filter(here);
     broke = past.length;
@@ -233,7 +230,7 @@ export async function check(r, say = console.log) {
   const s = Math.max(1, Math.round((Date.now() - t0) / 1000));
   save(r, ledger); // also when time ran out: which test was slow is worth knowing next time
   mkdirSync(r.dir, { recursive: true });
-  appendFileSync(join(r.dir, 'checks.jsonl'), `${JSON.stringify({ t: new Date(t0).toISOString(), s, whole, asked, changed: seen?.changed.length ?? null, warned: seen?.say.map((x) => x.what) ?? [], red: red.map((x) => x.what) })}\n`);
+  appendFileSync(join(r.dir, 'checks.jsonl'), `${JSON.stringify({ t: new Date(t0).toISOString(), s, whole, asked, changed: seen?.changed.length ?? null, near: seen?.near.length ?? null, red: red.map((x) => x.what) })}\n`);
   for (const n of notes) say(`make-no-deployment-mistakes note: ${n}`);
   if (red.length) {
     say(`make-no-deployment-mistakes: RED in ${s} s. This would most likely fail in CI too:`);
@@ -241,12 +238,11 @@ export async function check(r, say = console.log) {
     return 1;
   }
   const quicks = r.conf.checks.length ? ` and ${r.conf.checks.length} quick check${r.conf.checks.length > 1 ? 's' : ''}` : '';
-  const why = !seen ? 'no main branch to compare with, so the change was not looked at' : !seen.changed.length ? 'nothing changed against the main branch' : `${seen.changed.length} changed files looked at`;
-  const warned = seen?.say.length ? `, ${seen.say.length} thing${seen.say.length > 1 ? 's' : ''} to look at above` : '';
+  const why = mute ? 'git gave no answer, so the change was not looked at' : !seen ? 'no main branch to compare with, so the change was not looked at' : !seen.changed.length ? 'nothing changed against the main branch' : `${seen.changed.length} changed file${seen.changed.length > 1 ? 's' : ''} looked at`;
   if (!whole) say(`make-no-deployment-mistakes: out of its ${s} s and nothing red so far. Going on.`);
-  else if (aside.length) say(`make-no-deployment-mistakes: nothing red in ${s} s, but not everything could be asked. ${why}${warned}; ${asked} of ${named.length + asleep.length} ran. Left to CI: ${aside.slice(0, 5).join(', ')}${aside.length > 5 ? ` and ${aside.length - 5} more` : ''}.`);
-  else if (!named.length && !quicks) say(`make-no-deployment-mistakes: NOTHING WAS TESTED. ${why}${warned}; no test stands near it and none is known to have broken here.`);
-  else say(`make-no-deployment-mistakes: nothing red in ${s} s. ${why}${warned}; ${asked} of ${named.length} ran${quicks}, green (${named.length - Math.min(broke, named.length)} near the change, ${Math.min(broke, named.length)} that broke here lately).`);
+  else if (aside.length) say(`make-no-deployment-mistakes: nothing red in ${s} s, but not everything could be asked. ${why}; ${asked} of ${named.length + asleep.length} ran. Left to CI: ${aside.slice(0, 5).join(', ')}${aside.length > 5 ? ` and ${aside.length - 5} more` : ''}.`);
+  else if (!named.length && !quicks) say(`make-no-deployment-mistakes: NOTHING WAS TESTED. ${why}; no test stands near it and none is known to have broken here.`);
+  else say(`make-no-deployment-mistakes: nothing red in ${s} s. ${why}; ${asked} of ${named.length} ran${quicks}, green (${named.length - Math.min(broke, named.length)} near the change, ${Math.min(broke, named.length)} that broke here lately).`);
   return 0;
 }
 
