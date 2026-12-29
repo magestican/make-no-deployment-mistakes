@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -14,7 +14,7 @@ const FAIL = "import {test} from 'node:test'; import assert from 'node:assert'; 
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_|^NODE_TEST|^MNDM/.test(k)));
 let base; let n = 0;
 const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-const cli = (cwd, args, o = {}) => { const r = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', input: o.input ?? '', env: { ...env, MNDM_GIT_MS: '90000', ...o.env } }); return { code: r.status, out: r.stdout + r.stderr }; };
+const cli = (cwd, args, o = {}) => new Promise((ok) => { const p = execFile(process.execPath, [CLI, ...args], { cwd, maxBuffer: 1e8, env: { ...env, MNDM_GIT_MS: '90000', ...o.env } }, (e, a, b) => ok({ code: e ? e.code : 0, out: a + b })); p.stdin.on('error', () => {}); p.stdin.end(o.input ?? ''); });
 /** A small repo with test/a (green) and test/b (red). */
 function make(files = {}) {
   const d = join(base, `r${n++}`);
@@ -72,68 +72,68 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
   });
   it('gives the reason in one line', () => assert.equal(reason('noise\n  AssertionError [ERR]: totals differ\nmore'), 'AssertionError [ERR]: totals differ'));
 
-  it('knows nothing at first and lets the push go', () => {
-    const r = cli(make(), ['check']);
+  it('knows nothing at first and lets the push go', async () => {
+    const r = await cli(make(), ['check']);
     assert.equal(r.code, 0); assert.match(r.out, /NOTHING WAS TESTED/);
   });
-  it('stops on a test that broke before and is red again, with the reason and the command', () => {
+  it('stops on a test that broke before and is red again, with the reason and the command', async () => {
     const d = make();
-    assert.match(cli(d, ['learn'], { input: redLog('/home/runner/work/x/x/test/b.test.js') }).out, /learned test\/b\.test\.js/);
-    const r = cli(d, ['check']);
+    assert.match((await cli(d, ['learn'], { input: redLog('/home/runner/work/x/x/test/b.test.js') })).out, /learned test\/b\.test\.js/);
+    const r = await cli(d, ['check']);
     assert.equal(r.code, 1); assert.match(r.out, /test\/b\.test\.js is red: .*totals differ/); assert.match(r.out, /node --test test\/b\.test\.js/);
   });
-  it('lets it go once the test is mended', () => {
+  it('lets it go once the test is mended', async () => {
     const d = make({ 'test/b.test.js': PASS });
-    cli(d, ['learn'], { input: redLog('test/b.test.js') });
-    const r = cli(d, ['check']);
-    assert.equal(r.code, 0); assert.match(r.out, /1 of 1 ran/);
+    await cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    const r = await cli(d, ['check']);
+    assert.equal(r.code, 0); assert.match(r.out, /1 of 1 test files ran/);
   });
-  it('does not stop on a test that is red once and green the next time', () => {
+  it('does not stop on a test that is red once and green the next time', async () => {
     const d = make({ 'test/b.test.js': "import {existsSync, writeFileSync} from 'node:fs'; if (!existsSync('.git/once')) { writeFileSync('.git/once', ''); throw new Error('flaky'); }\n" });
-    cli(d, ['learn'], { input: redLog('test/b.test.js') });
-    assert.equal(cli(d, ['check']).code, 0);
+    await cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    assert.equal((await cli(d, ['check'])).code, 0);
     assert.ok(existsSync(join(d, '.git', 'once')));
   });
-  it('does not stop on a test that cannot start here', () => {
+  it('does not stop on a test that cannot start here', async () => {
     const d = make({ 'test/b.test.js': "import 'not-installed-here';\n" });
-    cli(d, ['learn'], { input: redLog('test/b.test.js') });
-    assert.equal(cli(d, ['check']).code, 0);
+    await cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    assert.equal((await cli(d, ['check'])).code, 0);
   });
-  it('keeps to its budget and says so', () => {
+  it('keeps to its budget and says so', async () => {
     const d = make({ 'test/b.test.js': 'setInterval(() => {}, 1000);\n', 'make-no-deployment-mistakes.json': '{"budget":4,"perTest":60}' });
-    cli(d, ['learn'], { input: redLog('test/b.test.js') });
-    const t = Date.now(); const r = cli(d, ['check']);
-    assert.equal(r.code, 0); assert.match(r.out, /out of its/); assert.ok(Date.now() - t < 30000, `${Date.now() - t} ms`);
+    await cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    const t = Date.now(); const r = await cli(d, ['check']);
+    assert.equal(r.code, 0); assert.match(r.out, /NOTHING WAS TESTED, it is out of its/); assert.ok(Date.now() - t < 30000, `${Date.now() - t} ms`);
   });
-  it('remembers a test over its own limit as slow and leaves it to CI', () => {
+  it('remembers a test over its own limit as slow and leaves it to CI', async () => {
     const d = make({ 'test/b.test.js': 'setInterval(() => {}, 1000);\n', 'make-no-deployment-mistakes.json': '{"budget":50,"perTest":2}' });
-    cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    await cli(d, ['learn'], { input: redLog('test/b.test.js') });
     // once can be a busy machine, so it is asked again; the second time in a row it is set aside
-    let r = cli(d, ['check']);
+    let r = await cli(d, ['check']);
     assert.equal(r.code, 0); assert.ok(!ledgerOf(d).tests['test/b.test.js'].slow);
-    r = cli(d, ['check']);
+    r = await cli(d, ['check']);
     assert.equal(r.code, 0); assert.ok(ledgerOf(d).tests['test/b.test.js'].slow);
   });
-  it('never calls a test green that did not finish', () => {
+  it('never calls a test green that did not finish', async () => {
     // 1.0.1 on a full machine: "0 of 1 ran, all green", and at the next push "no test went red here"
     const d = make({ 'test/b.test.js': 'setInterval(() => {}, 1000);\n', 'make-no-deployment-mistakes.json': '{"budget":50,"perTest":2}' });
-    cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    await cli(d, ['learn'], { input: redLog('test/b.test.js') });
     for (const why of [/over 2 s/, /over 2 s/, /slow lately/]) {
-      const r = cli(d, ['check']);
+      const r = await cli(d, ['check']);
       assert.equal(r.code, 0); assert.doesNotMatch(r.out, /all green|no test went red/);
-      assert.match(r.out, /0 of 1 ran/); assert.match(r.out, /Left to CI: test\/b\.test\.js/); assert.match(r.out, why);
+      assert.match(r.out, /0 of 1 test files ran/); assert.match(r.out, /Left to CI: test\/b\.test\.js/); assert.match(r.out, why);
     }
     const e = make({ 'test/b.test.js': "import 'not-installed-here';\n" });
-    cli(e, ['learn'], { input: redLog('test/b.test.js') });
-    const r = cli(e, ['check']);
+    await cli(e, ['learn'], { input: redLog('test/b.test.js') });
+    const r = await cli(e, ['check']);
     assert.doesNotMatch(r.out, /all green/); assert.match(r.out, /cannot start here/);
   });
-  it('a quick check that did not finish is not called green', () => {
+  it('a quick check that did not finish is not called green', async () => {
     const d = make({ 'make-no-deployment-mistakes.json': JSON.stringify({ perTest: 2, checks: [{ name: 'lint', run: 'node -e "setInterval(() => {}, 1000)"' }] }) });
-    const r = cli(d, ['check']);
+    const r = await cli(d, ['check']);
     assert.equal(r.code, 0); assert.doesNotMatch(r.out, /all green/); assert.match(r.out, /Left to CI: lint/);
   });
-  it('ends everything a slow check started, also what starts while it is being ended', { skip: process.platform !== 'win32' && 'a process group ends as one there' }, () => {
+  it('ends everything a slow check started, also what starts while it is being ended', { skip: process.platform !== 'win32' && 'a process group ends as one there' }, async () => {
     // 2026-12-29: Node ends its own children when it exits, so the taskkill of a check that was over its time died with the check,
     // and what the test had started ran on for ever. MNDM_END_MS holds the gap between list and kill open: a program starts in it.
     // Everything here also ends by itself: at most 60 programs, 4 minutes each.
@@ -142,94 +142,94 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
       'busy.cmd': `@echo x> started\r\n@for /L %%i in (1,1,60) do @(start /b ping -n 240 -l ${mark} 127.0.0.1 >nul & ping -n 2 127.0.0.1 >nul)\r\n`,
       'make-no-deployment-mistakes.json': JSON.stringify({ perTest: 8, checks: [{ name: 'busy', run: 'cmd /c .\\busy.cmd' }] }),
     });
-    assert.match(cli(d, ['check'], { env: { MNDM_END_MS: '3000' } }).out, /Left to CI: busy/);
+    assert.match((await cli(d, ['check'], { env: { MNDM_END_MS: '3000' } })).out, /Left to CI: busy/);
     assert.ok(existsSync(join(d, 'started')));
     const left = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `$t = Get-Date
 do { $n = @(Get-CimInstance Win32_Process -Filter "Name='ping.exe'" | Where-Object { $_.CommandLine -match ' -l ${mark} ' }).Count; if ($n) { Start-Sleep -Milliseconds 500 } } while ($n -and ((Get-Date) - $t).TotalSeconds -lt 60); $n`], { encoding: 'utf8' }).stdout.trim();
     assert.equal(left, '0', `${left} programs still run`);
   });
-  it('run passes your command through, keeps its exit code and learns from a red', () => {
+  it('run passes your command through, keeps its exit code and learns from a red', async () => {
     const d = make();
-    const r = cli(d, ['run', '--', 'node', '--test', 'test/b.test.js']);
+    const r = await cli(d, ['run', '--', 'node', '--test', 'test/b.test.js']);
     assert.equal(r.code, 1); assert.match(r.out, /totals differ/); assert.match(r.out, /learned test\/b\.test\.js/);
-    assert.equal(cli(d, ['run', '--', 'node', '--test', 'test/a.test.js']).code, 0);
+    assert.equal((await cli(d, ['run', '--', 'node', '--test', 'test/a.test.js'])).code, 0);
     assert.deepEqual(Object.keys(ledgerOf(d).tests), ['test/b.test.js']);
   });
-  it('quick checks from make-no-deployment-mistakes.json stop it too', () => {
+  it('quick checks from make-no-deployment-mistakes.json stop it too', async () => {
     const d = make({ 'make-no-deployment-mistakes.json': JSON.stringify({ checks: [{ name: 'lint', run: 'node -e "process.exit(1)"', fix: 'npm run lint -- --fix' }] }) });
-    const r = cli(d, ['check']);
+    const r = await cli(d, ['check']);
     assert.equal(r.code, 1); assert.match(r.out, /lint is red/); assert.match(r.out, /npm run lint -- --fix/);
   });
-  it('says when the branch does not merge, and stops only when asked to', () => {
+  it('says when the branch does not merge, and stops only when asked to', async () => {
     const d = make({ 'f.txt': 'one\n' });
     git(d, 'checkout', '-qb', 'work'); writeFileSync(join(d, 'f.txt'), 'two\n'); git(d, 'commit', '-qam', 'w');
     git(d, 'checkout', '-q', 'main'); writeFileSync(join(d, 'f.txt'), 'three\n'); git(d, 'commit', '-qam', 'm');
     git(d, 'remote', 'add', 'origin', d); git(d, 'fetch', '-q', 'origin'); git(d, 'checkout', '-q', 'work');
     writeFileSync(join(d, 'make-no-deployment-mistakes.json'), '{"base":"origin/main"}');
-    const r = cli(d, ['check']); assert.equal(r.code, 0); assert.match(r.out, /does not merge with origin\/main: f\.txt/);
+    const r = await cli(d, ['check']); assert.equal(r.code, 0); assert.match(r.out, /does not merge with origin\/main: f\.txt/);
     writeFileSync(join(d, 'make-no-deployment-mistakes.json'), '{"base":"origin/main","merge":"refuse"}');
-    assert.equal(cli(d, ['check']).code, 1);
+    assert.equal((await cli(d, ['check'])).code, 1);
   });
-  it('learns from GitHub Actions through gh, once per run', { skip: process.platform === 'win32' && 'the stand-in for gh is a shell script' }, () => {
+  it('learns from GitHub Actions through gh, once per run', { skip: process.platform === 'win32' && 'the stand-in for gh is a shell script' }, async () => {
     const d = make(); const bin = join(base, 'bin'); mkdirSync(bin, { recursive: true });
     writeFileSync(join(bin, 'gh'), `#!/bin/sh\nif [ "$2" = list ]; then echo '[{"databaseId":7,"createdAt":"${new Date().toISOString()}"}]'; else printf 'ci\\ttest\\t2026-12-01T10:00:00.1Z test at /home/runner/work/x/x/test/b.test.js:1:1\\n'; fi\n`);
     chmodSync(join(bin, 'gh'), 0o755);
     const e = { env: { PATH: `${bin}${delimiter}${process.env.PATH}` } };
-    assert.match(cli(d, ['learn', '--github'], e).out, /read 1 red run, learned test\/b\.test\.js/);
-    assert.match(cli(d, ['learn', '--github'], e).out, /read 0 red runs/);
+    assert.match((await cli(d, ['learn', '--github'], e)).out, /read 1 red run, learned test\/b\.test\.js/);
+    assert.match((await cli(d, ['learn', '--github'], e)).out, /read 0 red runs/);
   });
-  it('the hook stops a real push, and is skipped, removed and kept off a hook that is not its own', () => {
+  it('the hook stops a real push, and is skipped, removed and kept off a hook that is not its own', async () => {
     const d = make(); const remote = join(base, `remote${n++}`); git(base, 'init', '-q', '--bare', remote); git(d, 'remote', 'add', 'origin', remote);
-    cli(d, ['learn'], { input: redLog('test/b.test.js') });
-    assert.equal(cli(d, ['install']).code, 0);
+    await cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    assert.equal((await cli(d, ['install'])).code, 0);
     const push = (o = {}) => spawnSync('git', ['push', 'origin', 'main'], { cwd: d, encoding: 'utf8', env: { ...env, ...o } });
     const stopped = push(); assert.notEqual(stopped.status, 0); assert.match(stopped.stdout + stopped.stderr, /test\/b\.test\.js is red/);
     assert.equal(push({ MNDM_SKIP: '1' }).status, 0);
-    cli(d, ['uninstall']); assert.ok(!existsSync(join(d, '.git', 'hooks', 'pre-push')));
+    await cli(d, ['uninstall']); assert.ok(!existsSync(join(d, '.git', 'hooks', 'pre-push')));
     writeFileSync(join(d, '.git', 'hooks', 'pre-push'), '#!/bin/sh\nexit 0\n');
-    assert.equal(cli(d, ['install']).code, 2); assert.equal(readFileSync(join(d, '.git', 'hooks', 'pre-push'), 'utf8'), '#!/bin/sh\nexit 0\n');
+    assert.equal((await cli(d, ['install'])).code, 2); assert.equal(readFileSync(join(d, '.git', 'hooks', 'pre-push'), 'utf8'), '#!/bin/sh\nexit 0\n');
   });
-  it('before starts the deploy only when nothing is red', () => {
+  it('before starts the deploy only when nothing is red', async () => {
     const d = make({ 'deploy.js': "import {writeFileSync} from 'node:fs'; writeFileSync('live', '');\n" });
-    cli(d, ['learn'], { input: redLog('test/b.test.js') });
-    assert.equal(cli(d, ['before', '--', 'node', 'deploy.js']).code, 1); assert.ok(!existsSync(join(d, 'live')));
+    await cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    assert.equal((await cli(d, ['before', '--', 'node', 'deploy.js'])).code, 1); assert.ok(!existsSync(join(d, 'live')));
     writeFileSync(join(d, 'test', 'b.test.js'), PASS);
-    assert.equal(cli(d, ['before', '--', 'node', 'deploy.js']).code, 0); assert.ok(existsSync(join(d, 'live')));
+    assert.equal((await cli(d, ['before', '--', 'node', 'deploy.js'])).code, 0); assert.ok(existsSync(join(d, 'live')));
   });
-  it('Claude Code: stops a merge request and a deploy, learns from a red run, and does nothing where it was not turned on', () => {
+  it('Claude Code: stops a merge request and a deploy, learns from a red run, and does nothing where it was not turned on', async () => {
     const d = make({ 'make-no-deployment-mistakes.json': '{"deploy":["npm run deploy"]}' });
     const hook = (hook_event_name, command, more) => cli(d, ['claude-hook'], { input: JSON.stringify({ hook_event_name, cwd: d, tool_use_id: command, tool_input: { command }, ...more }) });
     const red = { error: `Exit code 1\n${redLog('test/b.test.js')}` };
-    hook('PostToolUseFailure', 'npm test', red);
+    (await hook('PostToolUseFailure', 'npm test', red));
     assert.ok(!existsSync(join(d, '.git', 'make-no-deployment-mistakes', 'ledger.json')), 'learned in a repo where it is off');
-    cli(d, ['install']);
-    hook('PostToolUseFailure', 'npm test', red);
+    await cli(d, ['install']);
+    (await hook('PostToolUseFailure', 'npm test', red));
     for (const c of ['gh pr create --fill', 'npm run deploy']) {
-      const o = JSON.parse(hook('PreToolUse', c).out).hookSpecificOutput;
+      const o = JSON.parse((await hook('PreToolUse', c)).out).hookSpecificOutput;
       assert.equal(o.permissionDecision, 'deny'); assert.match(o.permissionDecisionReason, /test\/b\.test\.js is red/);
     }
-    assert.equal(hook('PreToolUse', 'ls').out, '');
-    cli(d, ['uninstall']);
-    assert.equal(hook('PreToolUse', 'gh pr create').out, '');
-    assert.equal(cli(d, ['claude-hook'], { input: 'not json' }).code, 0);
+    assert.equal((await hook('PreToolUse', 'ls')).out, '');
+    await cli(d, ['uninstall']);
+    assert.equal((await hook('PreToolUse', 'gh pr create')).out, '');
+    assert.equal((await cli(d, ['claude-hook'], { input: 'not json' })).code, 0);
   });
-  it('a test run from the hook does not see the git folder of the push', () => {
+  it('a test run from the hook does not see the git folder of the push', async () => {
     const d = make({ 'test/b.test.js': "import {test} from 'node:test'; import assert from 'node:assert'; test('t', () => assert.equal(process.env.GIT_DIR, undefined));\n" });
-    cli(d, ['learn'], { input: redLog('test/b.test.js') });
-    assert.match(cli(d, ['check'], { env: { GIT_DIR: join(d, '.git') } }).out, /1 of 1 ran/);
+    await cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    assert.match((await cli(d, ['check'], { env: { GIT_DIR: join(d, '.git') } })).out, /1 of 1 test files ran/);
   });
-  it('a git that is too slow is called slow, and an unknown HEAD does not wave a push through', () => {
+  it('a git that is too slow is called slow, and an unknown HEAD does not wave a push through', async () => {
     // 2026-12-28: at 100 % CPU git took over 15 s, and a red push went out as "a commit that is not checked out here"
     assert.equal(elsewhere(['aaa'], ''), false);
     assert.equal(elsewhere(['aaa'], 'aaa'), false);
     assert.equal(elsewhere(['aaa'], 'bbb'), true);
-    const r = cli(make(), ['check'], { env: { MNDM_GIT_MS: '1' } });
+    const r = await cli(make(), ['check'], { env: { MNDM_GIT_MS: '1' } });
     assert.equal(r.code, 0); assert.match(r.out, /git did not answer in time/); assert.doesNotMatch(r.out, /not inside a git|no test went red/);
   });
-  it('fails open: no repo, or a broken make-no-deployment-mistakes.json', () => {
+  it('fails open: no repo, or a broken make-no-deployment-mistakes.json', async () => {
     const none = join(base, 'none'); mkdirSync(none);
-    assert.equal(cli(none, ['check'], { env: { GIT_CEILING_DIRECTORIES: base } }).code, 0);
-    const r = cli(make({ 'make-no-deployment-mistakes.json': '{oops' }), ['check']);
+    assert.equal((await cli(none, ['check'], { env: { GIT_CEILING_DIRECTORIES: base } })).code, 0);
+    const r = await cli(make({ 'make-no-deployment-mistakes.json': '{oops' }), ['check']);
     assert.equal(r.code, 0); assert.match(r.out, /not valid JSON/);
   });
 });

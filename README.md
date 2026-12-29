@@ -2,17 +2,17 @@
 
 # Make No Deployment Mistakes
 
-You push. You wait for CI. Twenty minutes later it is red, on the same test that broke on Tuesday.
+You push. You wait for CI. Twenty minutes later it is red, on a test that has the file you changed in its first line.
 
-Make No Deployment Mistakes runs that test before the push leaves your machine. If it is still broken, you hear about it in seconds and nothing goes out. It does the same before a merge request and before a deploy.
+Make No Deployment Mistakes runs that test before the push leaves your machine, and the ones that broke here lately. If one is broken, you hear about it first and nothing goes out. It does the same before a merge request and before a deploy.
 
-![Two terminal windows. The first git push is stopped after one second because test/cart.test.js is red: two shirts should cost 40. After the fix, the second push goes through.](docs/push.png)
+![Two terminal windows. The first git push is stopped because test/cart.test.js is red: two shirts should cost 40. After the fix, the second push goes through.](docs/push.png)
 
 That is real output from a small example shop, with a few lines left out.
 
 ## Why it works
 
-Tests do not break at random. The one that failed last week is the one most likely to fail today.
+Tests do not break at random. The one that failed last week is the one most likely to fail today. The next suspects are the tests that name the file you just changed.
 
 I looked at 14 days of my own red runs: 522 deploys and full test runs that failed, on a machine where many coding agents push all day. Together they cost 985 hours of waiting and running. Half of them had a cause that was visible before the run even started.
 
@@ -24,12 +24,16 @@ You do not need the whole test suite to see it coming. Of the red runs that name
 
 These numbers come from the logs of one busy machine. I did not run the old commits again, so read them as the most it could have caught there. Your repo will differ, and `stats` shows you your own.
 
+The tests near your change need no memory, so they work from the first push. They find less. In 66 of those red runs I could compare the change with the test that failed, and that test was among the 12 nearest in 11 of them. I also tried warnings about the change itself, such as a new file that a list does not name. They were wrong far more often than right, so I took them out.
+
 ## How it works
 
-![Step 1: a test run goes red, and the failing test files go on a list. Step 2: before a push, a merge request or a deploy, the tests that broke most often and most recently run first, at most 12 for at most 60 seconds. If one is red twice it stops there. If nothing is red it goes on, and CI still decides.](docs/how.png)
+![Step 1: you push, open a merge request or deploy. Step 2: the tests near your change and the tests that broke here lately run, at most 12 for at most 60 seconds. If one is red twice it stops there. If nothing is red it goes on, and CI still decides.](docs/how.png)
 
 - **It is fast.** It runs at most 12 test files and stops after 60 seconds.
+- **It works from the first push.** It runs the tests you changed, the ones with the same name as a changed file, and the ones that mention it.
 - **It learns by itself.** It reads failing tests from CI logs, from your own test runs and from Claude Code sessions.
+- **It says what it did not test.** When no test ran, the answer is `NOTHING WAS TESTED`, never ok.
 - **It does not cry wolf.** A test must fail twice in a row to stop you. Slow machines, full disks and missing packages do not count.
 - **It gets out of the way.** If it breaks or runs out of time, your push goes through.
 - **It stays on your machine.** It is plain Node with no dependencies, no AI model and no telemetry. Its memory is a small file inside `.git`.
@@ -44,7 +48,7 @@ npx github:magestican/make-no-deployment-mistakes install
 
 From now on it runs before every `git push`. To skip it once, use `MNDM_SKIP=1 git push`.
 
-Give it something to remember. If you use GitHub Actions and the `gh` command:
+It gets better with something to remember. If you use GitHub Actions and the `gh` command:
 
 ```
 npx github:magestican/make-no-deployment-mistakes learn --github
@@ -94,17 +98,20 @@ It works without any. To change something, add `make-no-deployment-mistakes.json
 | `checks` | Quick commands that must pass too, such as lint, types or a generated file | none |
 | `deploy` | Patterns for the deploy commands the Claude Code plugin should stop | none |
 | `merge` | `refuse` stops a branch that does not merge with the default branch, `warn` mentions it, `off` ignores it | `warn` |
-| `base` | The branch to compare with, such as `origin/main` | the remote's default |
+| `base` | The branch to compare with, such as `origin/main` | the nearest main branch of a remote |
+| `look` | `false` runs only the tests that broke here lately | `true` |
 | `max`, `perTest`, `budget` | Test files per check, seconds per file, seconds in all | 12, 20, 60 |
 | `skip` | Patterns for tests to leave to CI | none |
 | `runners` | How to run other tests: `[{ "match": "\\.rb$", "command": ["bundle", "exec", "rspec", "{file}"] }]` | see below |
+
+On a slow machine, or before a deploy that is worth the wait, `check --seconds 240` gives it more time once.
 
 It runs test files of node:test, Jest, Vitest and pytest by itself. From logs it reads the same four. For another tool you can set a runner, but it cannot read that tool's logs yet.
 
 ## What it will not catch
 
-- A test that fails for the first time.
-- A test that takes longer than its 20 seconds, or needs a server that only CI has.
+- Most tests that fail for the first time. It runs the ones that name what you changed, and a test that checks the whole repo names nothing.
+- A test that takes longer than its 20 seconds, drives a browser, or needs a server that only CI has.
 - A change on the main branch that lands while your run is waiting.
 
 So keep your CI. A green check here means the usual suspects are fine, and CI still has the last word.

@@ -239,10 +239,13 @@ export async function check(r, say = console.log) {
   }
   const quicks = r.conf.checks.length ? ` and ${r.conf.checks.length} quick check${r.conf.checks.length > 1 ? 's' : ''}` : '';
   const why = mute ? 'git gave no answer, so the change was not looked at' : !seen ? 'no main branch to compare with, so the change was not looked at' : !seen.changed.length ? 'nothing changed against the main branch' : `${seen.changed.length} changed file${seen.changed.length > 1 ? 's' : ''} looked at`;
-  if (!whole) say(`make-no-deployment-mistakes: out of its ${s} s and nothing red so far. Going on.`);
-  else if (aside.length) say(`make-no-deployment-mistakes: nothing red in ${s} s, but not everything could be asked. ${why}; ${asked} of ${named.length + asleep.length} ran. Left to CI: ${aside.slice(0, 5).join(', ')}${aside.length > 5 ? ` and ${aside.length - 5} more` : ''}.`);
-  else if (!named.length && !quicks) say(`make-no-deployment-mistakes: NOTHING WAS TESTED. ${why}; no test stands near it and none is known to have broken here.`);
-  else say(`make-no-deployment-mistakes: nothing red in ${s} s. ${why}; ${asked} of ${named.length} ran${quicks}, green (${named.length - Math.min(broke, named.length)} near the change, ${Math.min(broke, named.length)} that broke here lately).`);
+  const ran = `${asked} of ${named.length + asleep.length} test files ran`;
+  const rest = aside.length ? ` Left to CI: ${aside.slice(0, 5).join(', ')}${aside.length > 5 ? ` and ${aside.length - 5} more` : ''}.` : '';
+  const none = whole && !named.length && !aside.length ? 'no test stands near it and none is known to have broken here' : ran;
+  if (!asked && !quicks) say(`make-no-deployment-mistakes: NOTHING WAS TESTED${whole ? '' : `, it is out of its ${s} s`}. ${why}; ${none}.${rest}`);
+  else if (!whole) say(`make-no-deployment-mistakes: out of its ${s} s and nothing red so far. ${why}; ${ran}. Going on.`);
+  else if (aside.length) say(`make-no-deployment-mistakes: nothing red in ${s} s, but not everything could be asked. ${why}; ${ran}.${rest}`);
+  else say(`make-no-deployment-mistakes: nothing red in ${s} s. ${why}; ${ran}${quicks}, green (${named.length - Math.min(broke, named.length)} near the change, ${Math.min(broke, named.length)} that broke here lately).`);
   return 0;
 }
 
@@ -285,6 +288,8 @@ async function main([verb, ...rest]) {
   if (verb === 'check') {
     if (process.env.MNDM_SKIP) { console.log('make-no-deployment-mistakes: skipped (MNDM_SKIP is set)'); return 0; }
     const r = await repo();
+    const more = Number(rest[rest.indexOf('--seconds') + 1]); // a slow machine, or a deploy that is worth the wait
+    if (rest.includes('--seconds') && more > 0) { r.conf.budget = more; r.conf.perTest = Math.max(r.conf.perTest, more / 3); }
     if (rest.includes('--hook')) {
       const refs = (await readStdin()).split('\n').map((l) => l.trim().split(/\s+/)).filter((l) => l.length === 4);
       const sent = refs.filter((l) => !/^0+$/.test(l[1])).map((l) => l[1]);

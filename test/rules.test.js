@@ -23,7 +23,7 @@ function repo(was, conf = {}) {
   git(d, 'add', '-A'); git(d, 'commit', '-qm', 'was'); git(d, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
   return d;
 }
-const check = (d) => new Promise((ok) => { execFile(process.execPath, [CLI, 'check'], { cwd: d, env: { ...env, MNDM_GIT_MS: '90000' } }, (e, a, b) => ok({ code: e ? e.code : 0, out: a + b })); });
+const check = (d, ...a) => new Promise((ok) => { execFile(process.execPath, [CLI, 'check', ...a], { cwd: d, env: { ...env, MNDM_GIT_MS: '90000' } }, (e, a, b) => ok({ code: e ? e.code : 0, out: a + b })); });
 
 describe('the tests near a change', { concurrency: 4 }, () => {
   before(() => {
@@ -41,7 +41,7 @@ describe('the tests near a change', { concurrency: 4 }, () => {
   it('says how much it looked at when all is green', async () => {
     const d = repo(PRICE); put(d, { 'src/price.js': 'export const price = (n) => 20 * n;\n' }); git(d, 'commit', '-qam', 'now');
     const r = await check(d);
-    assert.equal(r.code, 0, r.out); assert.match(r.out, /1 changed file looked at; 1 of 1 ran, green \(1 near the change, 0 that broke here lately\)/);
+    assert.equal(r.code, 0, r.out); assert.match(r.out, /1 changed file looked at; 1 of 1 test files ran, green \(1 near the change, 0 that broke here lately\)/);
   });
   it('never calls it ok when it tested nothing', async () => {
     const d = repo({ 'a.txt': 'a\n' }); put(d, { 'a.txt': 'b\n' });
@@ -56,9 +56,14 @@ describe('the tests near a change', { concurrency: 4 }, () => {
   it('a near test that is slow twice is left alone after that, also when it never broke', async () => {
     const d = repo({ 'src/price.js': '1\n', 'test/price.test.js': 'setInterval(() => {}, 1000);\n' }, { perTest: 2 }); put(d, { 'src/price.js': '2\n' });
     const slow = () => JSON.parse(readFileSync(join(d, '.git', 'make-no-deployment-mistakes', 'ledger.json'), 'utf8')).tests['test/price.test.js'].slow;
-    assert.match((await check(d)).out, /Left to CI: test\/price\.test\.js \(over 2 s\)/); assert.ok(!slow());
+    assert.match((await check(d)).out, /NOTHING WAS TESTED\. 1 changed file looked at; 0 of 1 test files ran\. Left to CI: test\/price\.test\.js \(over 2 s\)/); assert.ok(!slow());
     await check(d); assert.ok(slow());
     assert.match((await check(d)).out, /NOTHING WAS TESTED/);
+  });
+  it('takes the time it is given', async () => {
+    const d = repo({ 'src/price.js': '1\n', 'test/price.test.js': 'setTimeout(() => {}, 6000);\n' }, { perTest: 2 }); put(d, { 'src/price.js': '2\n' });
+    const r = await check(d, '--seconds', '240');
+    assert.match(r.out, /1 of 1 test files ran, green/);
   });
   it('can be turned off', async () => {
     const d = repo(PRICE, { look: false }); put(d, price(21));
