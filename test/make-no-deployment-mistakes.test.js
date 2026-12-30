@@ -103,6 +103,13 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
   });
   it('gives the reason in one line', () => assert.equal(reason('noise\n  AssertionError [ERR]: totals differ\nmore'), 'AssertionError [ERR]: totals differ'));
 
+  it('Node 20 writes TAP into a pipe: the reason is the test\'s own words, not the name of the error', () => {
+    const tap = (error) => `TAP version 13\nnot ok 1 - two shirts\n  ---\n  failureType: 'testCodeFailure'\n  error: ${error}\n  code: 'ERR_ASSERTION'\n  name: 'AssertionError'\n`;
+    assert.equal(reason(tap("'two shirts cost 40'")), 'two shirts cost 40');
+    assert.equal(reason(tap('|-\n    Expected values to be strictly equal:\n    \n    42 !== 40')), 'Expected values to be strictly equal:');
+    assert.equal(reason(tap("'1 subtest failed'")), "name: 'AssertionError'");
+    assert.match(reason('error: no upstream\nAssertionError: 42 !== 40'), /42 !== 40/); // git's own words
+  });
   it('knows nothing at first and lets the push go', async () => {
     const r = await cli(make(), ['check']);
     assert.equal(r.code, 0); assert.match(r.out, /NOTHING WAS TESTED/);

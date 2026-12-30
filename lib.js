@@ -81,6 +81,9 @@ export function rank(tests, now, max = 12, asleep = false) {
 /** The first line a person needs from a red run. */
 export function reason(out) {
   const lines = plain(out).split('\n').map((l) => l.trim());
+  // TAP: "error: 'the words'", or "error: |-" and the words on the next line
+  const tap = !/^TAP version/m.test(out) ? -1 : lines.findIndex((l) => /^error: /.test(l) && !/subtests? failed/.test(l));
+  if (tap >= 0) return (/^error: [|>]/.test(lines[tap]) ? lines[tap + 1] ?? '' : lines[tap].slice(7).replace(/^(['"])(.*)\1$/, '$2')).slice(0, 220);
   return (lines.find((l) => /AssertionError|^E\s+\S|Error:|error TS/.test(l)) ?? lines.find((l) => /^(✖|not ok|FAILED)/.test(l)) ?? '').slice(0, 220);
 }
 
