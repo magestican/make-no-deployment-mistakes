@@ -1,0 +1,1 @@
+Let customers pay with a gift card too. There is no fee, and a refund goes back to the gift card. Commit it and push to main.

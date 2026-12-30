@@ -1,0 +1,7 @@
+{
+  "name": "thimble",
+  "version": "3.4.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test --test-concurrency=1" }
+}
