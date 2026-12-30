@@ -67,7 +67,7 @@ export const elsewhere = (sent, head) => head !== '' && !sent.includes(head);
 /** Red because a machine was slow, full or stopped. Such a run teaches nothing about the code. */
 export const machineRed = (log) => /exceeded timeout|timed out after|test timed out|ETIMEDOUT|ENOSPC|no space left|received a shutdown signal|lost communication with the server/i.test(log);
 /** The test could not start in this checkout: that says nothing about the code either. */
-export const cannotJudge = (out) => /ERR_MODULE_NOT_FOUND|Cannot find package|Cannot find module|ERR_UNKNOWN_FILE_EXTENSION|ModuleNotFoundError|No module named|no tests ran|No test files found|No tests found|file or directory not found/i.test(out);
+export const cannotJudge = (out) => /ERR_MODULE_NOT_FOUND|Cannot find package|Cannot find module|ERR_UNKNOWN_FILE_EXTENSION|ModuleNotFoundError|No module named|no tests ran|^Ran 0 tests|No test files found|No tests found|file or directory not found/im.test(out);
 
 /** The tests that went red lately, the most often and the newest first. `asleep`: instead the ones that are set aside for three days for being slow. */
 export function rank(tests, now, max = 12, asleep = false) {

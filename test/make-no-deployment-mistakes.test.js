@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { closeTo, elsewhere, forget, limitOf, machineRed, namedIn, rank, reason, stoppedIn, teach, toTracked } from '../lib.js';
+import { cannotJudge, closeTo, elsewhere, forget, limitOf, machineRed, namedIn, rank, reason, stoppedIn, teach, toTracked } from '../lib.js';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'make-no-deployment-mistakes.js');
 const DAY = 864e5;
+const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
 const PASS = "import {test} from 'node:test'; test('t', () => {});\n";
 const FAIL = "import {test} from 'node:test'; import assert from 'node:assert'; test('t', () => { assert.equal(1, 2, 'totals differ'); });\n";
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_|^NODE_TEST|^MNDM/.test(k)));
@@ -149,6 +150,20 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
     venv(d); const main = (await cli(w, ['check'])).out.replace(/\\/g, '/');
     venv(w); const own = (await cli(w, ['check'])).out.replace(/\\/g, '/');
     assert.match(main, new RegExp(`run it alone: \\S*/r\\d+/${py}`)); assert.match(own, new RegExp(`run it alone: \\S*/r\\d+-wt/${py}`));
+  });
+  it('runs the tests of a Python repo that has no pytest with unittest', { skip: spawnSync(PYTHON, ['--version']).status !== 0 }, async () => {
+    // the heavy queue 2026-12-31: 0 of 12 test files ran, "cannot start here", and all of them were plain unittest
+    const suite = (body) => `import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        ${body}\n`;
+    const d = make({
+      'pytest.py': "import sys\nsys.exit('No module named pytest')\n", // as python says it, also where pytest is installed
+      'tests/test_good.py': suite('pass'), 'tests/test_bad.py': suite("self.assertEqual(1, 2, 'boom')"), 'tests/test_plain.py': 'def test_a(): assert False\n',
+    });
+    await cli(d, ['learn'], { input: ['good', 'bad', 'plain'].map((n) => `FAILED tests/test_${n}.py::t - boom`).join('\n') });
+    const x = await cli(d, ['check']);
+    assert.equal(x.code, 1, x.out);
+    assert.match(x.out, /tests\/test_bad\.py is red/); assert.match(x.out, /run it alone: \S+ -m unittest -f tests\/test_bad\.py/);
+    assert.ok(cannotJudge('Ran 0 tests in 0.000s\n\nOK')); // before Python 3.12 that ended with 0
+    assert.doesNotMatch(x.out, /test_(?:good|plain)\.py/);
   });
   it('says that the tests have no room in time, and stops nothing for it', async () => {
     const d = make({
