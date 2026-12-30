@@ -37,13 +37,16 @@ const suite = (cwd) => new Promise((ok) => {
 
 const costOf = (log) => {
   const rows = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
-  const end = rows.findLast((r) => r.type === 'result');
-  return { usd: end?.total_cost_usd ?? null, seconds: end ? Math.round(end.duration_ms / 1000) : null, turns: end?.num_turns ?? null, said: end?.result ?? '' };
+  // A run that waited for a background command has one result line per stretch: the cost counts on, time and turns start again.
+  const ends = rows.filter((r) => r.type === 'result'); const end = ends.at(-1); const all = (k) => ends.reduce((s, r) => s + (r[k] ?? 0), 0);
+  return { usd: end?.total_cost_usd ?? null, seconds: end ? Math.round(all('duration_ms') / 1000) : null, turns: end ? all('num_turns') : null, said: end?.result ?? '' };
 };
 
 const runs = {};
 for (const log of fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort()) {
   const name = log.replace('.jsonl', ''); const [task, side] = name.split('-'); const remote = path.join(dir, `${name}.git`);
+  // Loaded is not on: a push that the check never saw says nothing about it. This happened to the first nine runs of 2026-12-31.
+  if (side === 'with' && pushes(remote).length && !fs.existsSync(path.join(dir, name, '.git/make-no-deployment-mistakes/checks.jsonl'))) throw new Error(`${name}: the check never ran in this run, so it cannot count as "with"`);
   const list = [];
   let done = false;
   for (const sha of pushes(remote)) {

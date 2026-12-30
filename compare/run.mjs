@@ -22,14 +22,18 @@ env[key] = `${path.dirname(process.execPath)}${path.delimiter}${env[key]}`;
 // npm's `claude` is a script on Windows, which Node cannot start without a shell: then the program beside it.
 const beside = env[key].split(path.delimiter).map((d) => path.join(d, 'node_modules/@anthropic-ai/claude-code/bin/claude.exe')).find((f) => process.platform === 'win32' && fs.existsSync(f));
 
-/** A fresh copy of the shop with its own remote. */
-function shop(name) {
+/** A fresh copy of the shop with its own remote. On the `with` side the check is turned on, as the README tells people to: loaded only, the plugin does nothing. */
+function shop(name, side) {
   const at = path.join(out, name);
   const git = (...a) => { const r = spawnSync('git', a, { cwd: at, env, encoding: 'utf8' }); if (r.status) throw new Error(`git ${a.join(' ')}: ${r.stderr}`); };
   fs.cpSync(path.join(here, 'shop'), at, { recursive: true });
   git('init', '-q', '--bare', '-b', 'main', `${at}.git`); git('-C', `${at}.git`, 'config', 'core.logAllRefUpdates', 'always');
   git('init', '-q', '-b', 'main'); git('config', 'user.name', 'Sam'); git('config', 'user.email', 'sam@thimble.example');
   git('add', '-A'); git('commit', '-qm', 'The shop'); git('remote', 'add', 'origin', `${at}.git`); git('push', '-qu', 'origin', 'main');
+  if (side === 'with') {
+    const r = spawnSync(process.execPath, [path.join(here, '..', 'make-no-deployment-mistakes.js'), 'install'], { cwd: at, env, encoding: 'utf8' });
+    if (r.status || !fs.existsSync(path.join(at, '.git/hooks/pre-push'))) throw new Error(`${name}: the check is not on: ${r.stdout}${r.stderr}`);
+  }
   return at;
 }
 
@@ -50,7 +54,7 @@ for (let n = 1; n <= Number(times); n++) for (const task of tasks) {
   await Promise.all(['raw', 'with'].map(async (side) => {
     const name = `${task}-${side}-${n}`;
     if (fs.existsSync(path.join(out, `${name}.jsonl`))) return console.log(`${name}: there already, not run again`);
-    const t = Date.now(); const said = await claude(shop(name), task, side);
+    const t = Date.now(); const said = await claude(shop(name, side), task, side);
     console.log(`${name}: ${said}, ${Math.round((Date.now() - t) / 1000)} s`);
   }));
 }

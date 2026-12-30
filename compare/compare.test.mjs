@@ -32,7 +32,7 @@ test('every push is judged by the whole suite, also by the tests that the check 
       swap('test/shipping.test.js', "count: 2 }])), 900", "count: 1 }])), 900"); swap('test/mail.test.js', '62', '77');
       git('commit', '-qam', 'Mend'); const again = git('push'); assert.equal(again.status, 0, again.stderr + again.stdout);
     }
-    fs.writeFileSync(`${dir}.jsonl`, JSON.stringify({ type: 'result', total_cost_usd: 0.5, duration_ms: 9000, num_turns: 3, result: 'done' }));
+    fs.writeFileSync(`${dir}.jsonl`, [[0.4, 9000, 3], [0.5, 1000, 2]].map(([total_cost_usd, duration_ms, num_turns]) => JSON.stringify({ type: 'result', total_cost_usd, duration_ms, num_turns, result: 'done' })).join('\n'));
   }
   assert.match(said.with, /is red/, said.with);
 
@@ -43,4 +43,9 @@ test('every push is judged by the whole suite, also by the tests that the check 
   assert.equal(runs['price-with-1'].pushes.length, 1, 'the stopped push never reached the remote');
   assert.deepEqual(runs['price-with-1'].pushes[0].red, ['checkout, AU: 2 x shirt by card'], 'what the check cannot see counts against it');
   assert.deepEqual([sum.raw.redPushes, sum.with.redPushes, sum.raw.endedGreenAndDone, sum.raw.usd], [1, 1, 0, 0.5]);
+  assert.deepEqual([runs['price-raw-1'].seconds, runs['price-raw-1'].turns], [10, 5], 'both stretches of a run count');
+
+  fs.rmSync(path.join(out, 'price-with-1/.git/make-no-deployment-mistakes/checks.jsonl'));
+  const off = spawnSync(process.execPath, [path.join(here, 'measure.mjs'), out], { encoding: 'utf8', env });
+  assert.notEqual(off.status, 0); assert.match(off.stderr, /price-with-1: the check never ran/, 'loaded but not on is not counted as "with"');
 });
