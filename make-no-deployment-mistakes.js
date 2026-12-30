@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cannotJudge, elsewhere, forget, machineRed, namedIn, rank, reason, teach } from './lib.js';
+import { cannotJudge, closeTo, elsewhere, forget, limitOf, machineRed, namedIn, rank, reason, stoppedIn, teach } from './lib.js';
 import { HEAVY, look } from './rules.js';
 
 const SELF = fileURLToPath(import.meta.url);
@@ -148,12 +148,23 @@ export async function startOf(r) {
   return all[far.indexOf(Math.min(...far))];
 }
 
+/** The files that can set a time limit for vitest or jest. */
+const settings = (r) => [...r.tracked].filter((f) => /(^|\/)((vitest|vite|jest)[\w.-]*\.(config|setup)\.\w+|package\.json)$/.test(f) && existsSync(join(r.root, f))).slice(0, 60)
+  .map((file) => ({ file, text: readFileSync(join(r.root, file), 'utf8') }));
+const secs = (ms) => `${Number((ms / 1000).toFixed(1))} s`;
+
 export async function check(r, say = console.log) {
   const t0 = Date.now();
   const budget = r.conf.budget * 1000;
   const left = () => budget - (Date.now() - t0);
   const ledger = forget(load(r), t0);
   const red = []; const notes = []; const aside = []; let asked = 0; let asleep = []; let whole = false; let short = false; let named = []; let seen = null; let mute = false; let broke = 0;
+
+  // a limit that is too tight is said, never a reason to stop
+  const limit = limitOf(settings(r));
+  if (limit?.unset.length) notes.push(`tests here are stopped after 5 s, the default nobody chose (${limit.unset.slice(0, 3).join(', ')}). On a busy machine a test can take ten times as long and goes red with nothing wrong: set testTimeout: 60000 there, in vitest hookTimeout too.`);
+  const stopped = Object.entries(ledger.limits ?? {}).filter(([f, l]) => r.tracked.has(f) && !(l.ms === 5000 && limit?.ms > 5000));
+  for (const [f, l] of stopped) notes.push(`${f} was stopped by its ${secs(l.ms)} limit lately. That says nothing about the code: run it alone without a limit, then give it ten times that, or make it faster.`);
 
   async function learned() {
     if (r.conf.github) {
@@ -191,6 +202,8 @@ export async function check(r, say = console.log) {
         }
         delete e.late;
         if (x.code === null || cannotJudge(x.out)) { aside.push(`${f} (cannot start here)`); continue; }
+        const close = limit && closeTo(x.out, limit.ms);
+        if (close) notes.push(`${f}: its slowest test took ${secs(close)} of the ${secs(limit.ms)} it may take. A busy machine will stop it.`);
         if (x.code === 0) { asked++; continue; }
         x = await go(); // red once can be the machine; red twice is the code
         if (x.code === null || (x.code && machineRed(x.out))) { aside.push(`${f} (red once, then the machine was too slow)`); continue; }
@@ -272,7 +285,8 @@ async function claudeHook() {
   if (!existsSync(join(r.dir, 'on'))) return 0;
   if (!before) { // a test run that went red teaches
     const ledger = forget(load(r), Date.now());
-    if (teach(ledger, { id: `claude:${x.tool_use_id}`, at: Date.now(), log: text }, r.tracked).length) save(r, ledger);
+    teach(ledger, { id: `claude:${x.tool_use_id}`, at: Date.now(), log: text }, r.tracked);
+    save(r, ledger);
     return 0;
   }
   // `git push` is not here: the pre-push hook that `install` made asks already
@@ -313,7 +327,9 @@ async function main([verb, ...rest]) {
     const logs = rest.length && rest[0] !== '-' ? rest.map((f) => readFileSync(f, 'utf8')) : [await readStdin()];
     const files = new Set();
     for (const log of logs) for (const f of teach(ledger, { id: createHash('sha256').update(log).digest('hex').slice(0, 16), at: Date.now(), log }, r.tracked)) files.add(f);
-    save(r, ledger); say(logs.length, [...files]); return 0;
+    save(r, ledger); say(logs.length, [...files]);
+    for (const { file, ms } of logs.flatMap(stoppedIn)) console.log(`  ${file} was stopped by its ${secs(ms)} limit: that is the limit, not the code`);
+    return 0;
   }
   if (verb === 'run') {
     const cmd = rest[0] === '--' ? rest.slice(1) : rest;

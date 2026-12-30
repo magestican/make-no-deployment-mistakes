@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { elsewhere, forget, machineRed, namedIn, rank, reason, teach, toTracked } from '../lib.js';
+import { closeTo, elsewhere, forget, limitOf, machineRed, namedIn, rank, reason, stoppedIn, teach, toTracked } from '../lib.js';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'make-no-deployment-mistakes.js');
 const DAY = 864e5;
@@ -53,6 +53,37 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
     const tracked = new Set(['test/a.test.js']);
     assert.equal(toTracked('/home/runner/work/app/app/test/a.test.js', tracked), 'test/a.test.js');
     assert.equal(toTracked('/etc/passwd.js', tracked), null);
+  });
+  it('names the test that its own time limit stopped, and not the red one beside it', () => {
+    const log = 'FAIL  test/a.test.js > sums\nAssertionError: 1 == 2\nFAIL  test/b.test.js > \x1b[2mdraws\x1b[22m\nError: Test timed out in 5000ms.\n';
+    assert.deepEqual(stoppedIn(log), [{ file: 'test/b.test.js', ms: 5000 }]);
+    assert.deepEqual(stoppedIn('FAIL src/c.test.ts\n  thrown: "Exceeded timeout of 7000 ms for a test.'), [{ file: 'src/c.test.ts', ms: 7000 }]);
+    assert.deepEqual(stoppedIn("test at test/d.test.js:1:1\n  'test timed out after 9000ms'"), [{ file: 'test/d.test.js', ms: 9000 }]);
+    assert.deepEqual(stoppedIn('FAIL test/a.test.js\nAssertionError: 1 == 2'), []);
+    const ledger = { tests: {}, runs: [] };
+    assert.deepEqual(teach(ledger, { id: '1', at: 5, log }, new Set(['test/a.test.js', 'test/b.test.js'])), []); // still no word about the code
+    assert.deepEqual(ledger.limits, { 'test/b.test.js': { ms: 5000, at: 5 } });
+    assert.deepEqual(forget(ledger, 8 * DAY).limits, {});
+  });
+  it('knows the limit a repo gives its tests, and says nothing where it cannot know', () => {
+    const at = (file, text) => limitOf([{ file, text }]);
+    assert.deepEqual(at('vitest.config.ts', 'export default { test: { include: [] } }'), { ms: 5000, unset: ['vitest.config.ts'] });
+    assert.deepEqual(at('app/jest.config.js', 'module.exports = { testEnvironment: "node" }'), { ms: 5000, unset: ['app/jest.config.js'] });
+    assert.deepEqual(at('vitest.config.ts', 'test: { testTimeout: 60_000 }'), { ms: 60000, unset: [] });
+    assert.deepEqual(at('vitest.config.ts', 'test: { testTimeout: 60 * 1000 }'), { ms: 60000, unset: [] });
+    for (const text of ['test: { testTimeout: SLOW }', 'mergeConfig(base, { test: {} })', 'module.exports = { preset: "ours" }']) assert.equal(at('vitest.config.ts', text), null, text);
+    assert.deepEqual(at('jest.config.js', "module.exports = { preset: 'ts-jest' }"), { ms: 5000, unset: ['jest.config.js'] });
+    assert.deepEqual(limitOf([{ file: 'a/jest.config.js', text: "{ preset: 'ours' }" }, { file: 'b/jest.config.js', text: '{}' }]), { ms: 5000, unset: ['b/jest.config.js'] });
+    assert.equal(at('vite.config.ts', 'export default { plugins: [] }'), null);
+    assert.equal(limitOf([{ file: 'jest.config.js', text: '{}' }, { file: 'jest.setup.js', text: 'jest.setTimeout(30000)' }]), null);
+    assert.equal(limitOf([{ file: 'vitest.config.ts', text: 'test: {}' }, { file: 'package.json', text: '"test": "vitest run --testTimeout=30000"' }]), null);
+    assert.equal(limitOf([]), null);
+  });
+  it('sees a green test that comes close to its limit', () => {
+    assert.equal(closeTo(' ✓ quick 12ms\n ✓ draws 1812ms\n ✓ sums (1300 ms)\n', 5000), 1812);
+    assert.equal(closeTo(' ✓ draws 1200ms\n', 5000), 0);
+    assert.equal(closeTo(' ✓ has a limit of its own 9000ms\n', 5000), 0);
+    assert.equal(closeTo(' ✓ test/a.test.js (9 tests) 4000ms\n', 5000), 0); // the file, not a test
   });
   it('asks the test that broke most and latest first; an old or a slow one not at all', () => {
     const now = 100 * DAY;
@@ -110,6 +141,21 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
     venv(d); const main = (await cli(w, ['check'])).out.replace(/\\/g, '/');
     venv(w); const own = (await cli(w, ['check'])).out.replace(/\\/g, '/');
     assert.match(main, new RegExp(`run it alone: \\S*/r\\d+/${py}`)); assert.match(own, new RegExp(`run it alone: \\S*/r\\d+-wt/${py}`));
+  });
+  it('says that the tests have no room in time, and stops nothing for it', async () => {
+    const d = make({
+      'test/b.test.js': PASS,
+      'vitest.config.js': 'export default { test: {} };\n',
+      'node_modules/vitest/vitest.mjs': "console.log(' ✓ draws 1812ms');\n",
+    });
+    const log = 'FAIL  test/b.test.js > draws\nError: Test timed out in 5000ms.\n';
+    assert.match((await cli(d, ['learn'], { input: log })).out, /no new test.*test\/b\.test\.js was stopped by its 5 s limit/s);
+    await cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    const x = await cli(d, ['check']);
+    assert.equal(x.code, 0, x.out);
+    assert.match(x.out, /note: tests here are stopped after 5 s, the default nobody chose \(vitest\.config\.js\).*testTimeout: 60000/);
+    assert.match(x.out, /note: test\/b\.test\.js was stopped by its 5 s limit lately/);
+    assert.match(x.out, /note: test\/b\.test\.js: its slowest test took 1\.8 s of the 5 s/);
   });
   it('keeps to its budget and says so', async () => {
     const d = make({ 'test/b.test.js': 'setInterval(() => {}, 1000);\n', 'make-no-deployment-mistakes.json': '{"budget":4,"perTest":60}' });
