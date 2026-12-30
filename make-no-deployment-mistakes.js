@@ -189,11 +189,13 @@ export async function check(r, say = console.log) {
     await Promise.all(Array.from({ length: r.conf.parallel }, async () => {
       while (i < named.length) {
         const f = named[i++];
-        const how = command(r, f);
+        let how = command(r, f);
         if (!how) { aside.push(`${f} (no runner for it)`); continue; }
         if (left() < 1500) { short = true; aside.push(`${f} (no time left)`); continue; }
         const go = () => run(how[0], how[1], { cwd: r.root, ms: r.conf.perTest * 1000 });
         let x = await go();
+        // no pytest here: many Python repos have only the unittest that comes with it
+        if (how[1][1] === 'pytest' && /No module named '?pytest/.test(x.out)) { how = [how[0], ['-m', 'unittest', '-f', f]]; x = await go(); }
         const e = ledger.tests[f] ?? {}; // a test that never broke here is remembered only for being slow
         if (x.late) { // once can be a busy machine; twice in a row is a slow test
           if (e.late) e.slow = Date.now(); else e.late = Date.now();

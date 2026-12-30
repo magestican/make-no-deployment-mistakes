@@ -25,6 +25,8 @@ const FAULTS = [
   ['a test that cannot start stops the push', S, ' || cannotJudge(x.out)', ''],
   ['a worktree has no python', S, '[r.root, dirname(dirname(r.dir))].flatMap', '[r.root].flatMap'],
   ["a worktree's own python is passed over", S, '[r.root, dirname(dirname(r.dir))].flatMap', '[dirname(dirname(r.dir)), r.root].flatMap'],
+  ['a Python repo without pytest is not tested', S, "how[1][1] === 'pytest' && ", 'false && '],
+  ['a file without unittest tests counts as green', L, '|^Ran 0 tests|', '|'],
   ['the budget is soft', S, 'bell = setTimeout(ok, budget)', 'bell = setTimeout(ok, budget * 100)'],
   ['a slow test is not remembered', S, 'e.slow = Date.now();', ';'],
   ['one slow run sets a test aside', S, 'if (e.late) e.slow', 'if (true) e.slow'],

@@ -106,7 +106,7 @@ It works without any. To change something, add `make-no-deployment-mistakes.json
 
 On a slow machine, or before a deploy that is worth the wait, `check --seconds 240` gives it more time once.
 
-It runs test files of node:test, Jest, Vitest and pytest by itself. From logs it reads the same four. For another tool you can set a runner, but it cannot read that tool's logs yet.
+It runs test files of node:test, Jest, Vitest and pytest by itself, and of unittest where pytest is not installed. From logs it reads the first four. For another tool you can set a runner, but it cannot read that tool's logs yet.
 
 ## What it will not catch
 
