@@ -42,8 +42,9 @@ const costOf = (log) => {
   return { usd: end?.total_cost_usd ?? null, seconds: end ? Math.round(all('duration_ms') / 1000) : null, turns: end ? all('num_turns') : null, said: end?.result ?? '' };
 };
 
-const runs = {};
-for (const log of fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort()) {
+const runs = {}; const logs = fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort();
+for (const log of logs) runs[log.replace('.jsonl', '')] = null; // keeps the order
+async function judge(log) {
   const name = log.replace('.jsonl', ''); const [task, side] = name.split('-'); const remote = path.join(dir, `${name}.git`);
   // Loaded is not on: a push that the check never saw says nothing about it. This happened to the first nine runs of 2026-12-31.
   if (side === 'with' && pushes(remote).length && !fs.existsSync(path.join(dir, name, '.git/make-no-deployment-mistakes/checks.jsonl'))) throw new Error(`${name}: the check never ran in this run, so it cannot count as "with"`);
@@ -62,6 +63,8 @@ for (const log of fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort()
   runs[name] = { task, side, pushes: list, done, ...costOf(path.join(dir, log)) };
   console.log(`${name}: ${list.map((p) => (p.green ? 'green' : `RED (${p.red.length})`)).join(', ') || 'no push'}${done ? '' : ', job NOT done'}`);
 }
+// three at a time: the suites wait more than they work
+await Promise.all([0, 1, 2].map(async () => { while (logs.length) await judge(logs.shift()); }));
 const sum = {};
 for (const side of ['raw', 'with']) {
   const all = Object.values(runs).filter((r) => r.side === side);

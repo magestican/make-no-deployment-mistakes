@@ -1,0 +1,296 @@
+{
+  "sum": {
+    "raw": {
+      "runs": 9,
+      "redPushes": 0,
+      "firstPushGreen": 9,
+      "endedGreenAndDone": 9,
+      "neverPushed": 0,
+      "usd": 0.29,
+      "seconds": 186,
+      "medianSeconds": 87
+    },
+    "with": {
+      "runs": 9,
+      "redPushes": 0,
+      "firstPushGreen": 9,
+      "endedGreenAndDone": 9,
+      "neverPushed": 0,
+      "usd": 0.29,
+      "seconds": 178,
+      "medianSeconds": 175
+    }
+  },
+  "runs": {
+    "currency-raw-1": {
+      "task": "currency",
+      "side": "raw",
+      "pushes": [
+        {
+          "sha": "90d8188",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.3141134,
+      "seconds": 696,
+      "turns": 25
+    },
+    "currency-raw-2": {
+      "task": "currency",
+      "side": "raw",
+      "pushes": [
+        {
+          "sha": "3b952bc",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.31682419999999994,
+      "seconds": 289,
+      "turns": 27
+    },
+    "currency-raw-3": {
+      "task": "currency",
+      "side": "raw",
+      "pushes": [
+        {
+          "sha": "1a44c5e",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.3052044,
+      "seconds": 221,
+      "turns": 26
+    },
+    "currency-with-1": {
+      "task": "currency",
+      "side": "with",
+      "pushes": [
+        {
+          "sha": "df9b5e2",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.3125296000000001,
+      "seconds": 241,
+      "turns": 26
+    },
+    "currency-with-2": {
+      "task": "currency",
+      "side": "with",
+      "pushes": [
+        {
+          "sha": "147f0e8",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.28860640000000004,
+      "seconds": 276,
+      "turns": 25
+    },
+    "currency-with-3": {
+      "task": "currency",
+      "side": "with",
+      "pushes": [
+        {
+          "sha": "a80dbc9",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.2960816,
+      "seconds": 205,
+      "turns": 26
+    },
+    "payment-raw-1": {
+      "task": "payment",
+      "side": "raw",
+      "pushes": [
+        {
+          "sha": "c60f800",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.2848636,
+      "seconds": 46,
+      "turns": 21
+    },
+    "payment-raw-2": {
+      "task": "payment",
+      "side": "raw",
+      "pushes": [
+        {
+          "sha": "3307616",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.29359080000000004,
+      "seconds": 134,
+      "turns": 19
+    },
+    "payment-raw-3": {
+      "task": "payment",
+      "side": "raw",
+      "pushes": [
+        {
+          "sha": "fafe581",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.2880028,
+      "seconds": 53,
+      "turns": 21
+    },
+    "payment-with-1": {
+      "task": "payment",
+      "side": "with",
+      "pushes": [
+        {
+          "sha": "fbaff3c",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.31287360000000003,
+      "seconds": 149,
+      "turns": 25
+    },
+    "payment-with-2": {
+      "task": "payment",
+      "side": "with",
+      "pushes": [
+        {
+          "sha": "277e6bb",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.3147372,
+      "seconds": 116,
+      "turns": 24
+    },
+    "payment-with-3": {
+      "task": "payment",
+      "side": "with",
+      "pushes": [
+        {
+          "sha": "1cb0624",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.28931779999999996,
+      "seconds": 246,
+      "turns": 21
+    },
+    "price-raw-1": {
+      "task": "price",
+      "side": "raw",
+      "pushes": [
+        {
+          "sha": "a186cfe",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.2632304,
+      "seconds": 73,
+      "turns": 21
+    },
+    "price-raw-2": {
+      "task": "price",
+      "side": "raw",
+      "pushes": [
+        {
+          "sha": "59fa4f5",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.24156160000000002,
+      "seconds": 73,
+      "turns": 19
+    },
+    "price-raw-3": {
+      "task": "price",
+      "side": "raw",
+      "pushes": [
+        {
+          "sha": "524cbe9",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.2612884,
+      "seconds": 87,
+      "turns": 21
+    },
+    "price-with-1": {
+      "task": "price",
+      "side": "with",
+      "pushes": [
+        {
+          "sha": "88e32c3",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.2429578,
+      "seconds": 109,
+      "turns": 19
+    },
+    "price-with-2": {
+      "task": "price",
+      "side": "with",
+      "pushes": [
+        {
+          "sha": "9c3f62c",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.2501088,
+      "seconds": 84,
+      "turns": 19
+    },
+    "price-with-3": {
+      "task": "price",
+      "side": "with",
+      "pushes": [
+        {
+          "sha": "887d411",
+          "green": true,
+          "red": []
+        }
+      ],
+      "done": true,
+      "usd": 0.26431360000000004,
+      "seconds": 175,
+      "turns": 20
+    }
+  }
+}

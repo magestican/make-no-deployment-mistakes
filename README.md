@@ -10,6 +10,12 @@ Make No Deployment Mistakes runs that test before the push leaves your machine, 
 
 That is real output from a small example shop, with a few lines left out.
 
+## Compared with plain Claude
+
+![Two terminals side by side for the same job. Plain Claude ran 13 tests and pushed. Claude with the check ran 28 tests, the check ran 6 more test files, and it pushed. Below each one: 9 of 9 first pushes green in CI.](docs/compare.png)
+
+A tie. Claude broke nothing in these small jobs, so there was nothing to stop. It earns its place on the day a push is broken, as in the picture above. [All 18 runs, the prompts and the script](compare).
+
 ## Why it works
 
 Tests do not break at random. The one that failed last week is the one most likely to fail today. The next suspects are the tests that name the file you just changed.
