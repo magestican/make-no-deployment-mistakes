@@ -24,14 +24,14 @@ You do not need the whole test suite to see it coming. Of the red runs that name
 
 These numbers come from the logs of one busy machine. I did not run the old commits again, so read them as the most it could have caught there. Your repo will differ, and `stats` shows you your own.
 
-The tests near your change need no memory, so they work from the first push. They find less. In 66 of those red runs I could compare the change with the test that failed, and that test was among the 12 nearest in 11 of them. I also tried warnings about the change itself, such as a new file that a list does not name. They were wrong far more often than right, so I took them out.
+The tests near your change need no memory, so they work from the first push. They find less. In 64 of those red runs I could compare the change with the test that failed, and that test was among the 12 nearest in 13 of them. I also tried warnings about the change itself, such as a new file that a list does not name. They were wrong far more often than right, so I took them out.
 
 ## How it works
 
 ![Step 1: you push, open a merge request or deploy. Step 2: the tests near your change and the tests that broke here lately run, at most 12 for at most 60 seconds. If one is red twice it stops there. If nothing is red it goes on, and CI still decides.](docs/how.png)
 
 - **It is fast.** It runs at most 12 test files and stops after 60 seconds.
-- **It works from the first push.** It runs the tests you changed, the ones with the same name as a changed file, and the ones that mention it.
+- **It works from the first push.** It runs the tests you changed, the ones with the same name as a changed file, and the ones that mention it. If there is room, it adds the tests of the files that use it.
 - **It learns by itself.** It reads failing tests from CI logs, from your own test runs and from Claude Code sessions.
 - **It says what it did not test.** When no test ran, the answer is `NOTHING WAS TESTED`, never ok.
 - **It does not cry wolf.** A test must fail twice in a row to stop you. Slow machines, full disks and missing packages do not count.

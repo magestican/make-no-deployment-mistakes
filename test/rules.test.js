@@ -92,6 +92,16 @@ describe('the tests near a change', { concurrency: 4 }, () => {
     const r = await look({ git: async (a) => ({ code: 0, out: answers[a[2]] }), from: 'x' });
     assert.deepEqual(r.near, ['games/ants/src/sound.test.js']);
   });
+  it('with room left it asks the tests of the files that use a changed one, after those that name it', async () => {
+    const d = repo({ 'src/prices.js': '1\n', 'src/basket.js': "import './prices.js'\n", 'src/order.js': "import './basket.js'\n", 'app/vat.py': '1\n', 'app/invoice.py': 'import vat, prices\n', 'app/billing.py': 'from app import taxrate\n', 'app/taxrate.py': '1\n',
+      'games/ants/src/audio.js': '1\n', 'games/bees/src/audio.js': '1\n', 'games/bees/src/level.js': "import './audio.js'\n", 'test/level.test.js': '// level.js\n',
+      'test/a-basket.test.js': '// basket.js\n', 'test/z-prices.test.js': '// prices.js\n', 'test/order.test.js': '// order.js\n', 'tests/test_bills.py': 'import billing\n' });
+    put(d, Object.fromEntries(['src/prices.js', 'app/taxrate.py', 'games/ants/src/audio.js'].map((f) => [f, '2\n']))); git(d, 'commit', '-qam', 'now');
+    const run = (args) => new Promise((ok) => { execFile('git', args, { cwd: d, env }, (e, out) => ok({ code: e ? e.code : 0, out })); });
+    const want = ['test/z-prices.test.js', 'test/a-basket.test.js', 'tests/test_bills.py'];
+    assert.deepEqual((await look({ git: run, from: 'origin/main' })).near, want);
+    assert.deepEqual((await look({ git: run, from: 'origin/main', to: 'HEAD' })).near, want);
+  });
   it('a git that is too slow is not a repo without a main branch', async () => {
     const answers = { 'for-each-ref': 'origin/main\nforge/main\n', 'merge-base': 'aaa\n', 'rev-list': '1\n' }; let far = 0;
     const r = (slow) => ({ conf: {}, git: async ([a]) => (a === slow ? { code: null, late: true, out: '' } : { code: 0, out: a === 'merge-base' ? `b${far++}\n` : answers[a] }) });

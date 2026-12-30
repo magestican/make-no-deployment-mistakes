@@ -16,7 +16,7 @@ const SEEN = [
   /^(?:FAILED|ERROR) ([^\s:]+\.py)\b/gm, // pytest
   /^\s*FAIL\s+(?:\|?[\w@/-]+\|?\s+)?([^\s]+\.[cm]?[jt]sx?)\b/gm, // jest, vitest
 ];
-const places = (text) => SEEN.flatMap((re) => [...text.matchAll(re)].map((m) => ({ at: m.index, file: m[1].replace(/\\/g, '/').replace(/^\.\//, '') })));
+const places = (text) => SEEN.flatMap((re) => [...text.matchAll(re)].map((m) => ({ at: m.index, file: m[1].replace(/\\+/g, '/').replace(/^\.\//, '') })));
 /** The test files a red log names, spelled as the log spells them. */
 export const namedIn = (log) => [...new Set(places(plain(log)).map((p) => p.file))];
 

@@ -10,6 +10,10 @@ const L = 'lib.js'; const S = 'make-no-deployment-mistakes.js'; const R = 'rules
 const FAULTS = [
   ['the CI time stamp stays in the line', L, "  .replace(/^[^\\t\\n]*\\t[^\\t\\n]*\\t\\uFEFF?\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z ?/gm, '')", ''],
   ['the colours gh prints hide the test', L, '(?:\\x1b|\\^\\[)', '(?:\\x1b)'],
+  ['the doubled backslashes of TAP hide the test', L, "replace(/\\\\+/g, '/')", "replace(/\\\\/g, '/')"],
+  ['a TAP reason is the name of the error', L, 'if (tap >= 0) return', 'if (false) return'],
+  ['a TAP reason on the next line is lost', L, "lines[tap + 1] ?? ''", 'lines[tap]'],
+  ['the words of git are taken for a TAP reason', L, '!/^TAP version/m.test(out) ? -1 : ', ''],
   ['a CI path is taken as it is', L, 'i < parts.length', 'i < 1'],
   ['old reds count for ever', L, 'e.red.filter((t) => now - t < REMEMBER_MS).reduce', 'e.red.reduce'],
   ['a slow test is asked every time', L, '!!(e.slow && now - e.slow < 3 * DAY) === asleep', 'true'],
@@ -70,12 +74,15 @@ const FAULTS = [
   ['near: it cannot be turned off', S, 'if (r.conf.look)', 'if (true)'],
   ['near: a changed test is not asked', R, 'for (const f of changed) want(f, 0);', ''],
   ['near: the test of the same name is not asked', R, 'want(t, 0.7);', ';'],
-  ['near: a test that names a changed file is not asked', R, 'want(t, 1 + about.length);', ';'],
-  ['near: a file named everywhere counts as much', R, '1 + about.length', '1'],
+  ['near: a test that names a changed file is not asked', R, 'want(t, far + about.length);', ';'],
+  ['near: a file named everywhere counts as much', R, 'far + about.length', 'far'],
   ['near: a removed file is not looked for', R, 'for (const [, f, g] of rows) {', "for (const [k, f, g] of rows) { if (k === 'D') continue;"],
   ['near: a renamed file is looked for by its new name', R, "? stem(f) : base(f);", "? stem(f) : base(g ?? f);"],
   ['near: every audio.js is the same file', R, '(count.get(base(f)) ?? 1) < 2 || ', 'true || '],
   ['near: a change log counts as code', R, 'HISTORY.test(f) || ', ''],
+  ['near: a test that names only a user of the changed file is not asked', R, 'if (near.size < max) {', 'if (false) {'],
+  ['near: a test of a user comes before one of the file itself', R, '] }, 1000);', '] }, -1000);'],
+  ['near: a user of another audio.js counts', R, '!words.get(w)?.some((f) => means(u, f))', '!words.has(w)'],
   ['near: more tests than asked for', R, '.slice(0, max)', ''],
 ];
 const one = ([name, file, a, b]) => new Promise((done) => {

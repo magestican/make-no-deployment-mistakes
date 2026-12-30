@@ -44,6 +44,7 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
   it('reads the red files out of node, pytest, jest, vitest and GitHub logs', () => {
     assert.deepEqual(namedIn('test at test/a.test.js:3:1\n\x1b[31mtest at file:///home/me/app/test/b.test.mjs:9:1\x1b[0m'), ['test/a.test.js', 'home/me/app/test/b.test.mjs']);
     assert.deepEqual(namedIn("  location: 'C:\\app\\test\\a.test.js:1:1'"), ['C:/app/test/a.test.js']);
+    assert.deepEqual(namedIn(String.raw`  location: 'C:\\app\\test\\a.test.js:1:1'`), ['C:/app/test/a.test.js']); // as Node writes it: every backslash twice
     assert.deepEqual(namedIn('FAILED tests/test_x.py::test_one - assert 1 == 2\nERROR tests/test_y.py'), ['tests/test_x.py', 'tests/test_y.py']);
     assert.deepEqual(namedIn('FAIL src/cart.test.ts\n FAIL  src/tax.spec.tsx > rounds up\nPASS src/ok.test.ts'), ['src/cart.test.ts', 'src/tax.spec.tsx']);
     assert.deepEqual(namedIn('ci\ttest\t2026-12-01T10:00:00.1Z ^[[0m^[[7m^[[1m^[[31m FAIL ^[[39m^[[22m^[[27m^[[0m ^[[2msrc/^[[22m^[[1mcart.test.ts^[[22m'), ['src/cart.test.ts']);
