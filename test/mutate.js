@@ -53,6 +53,7 @@ const FAULTS = [
   ['near: a slow test is not remembered', S, 'ledger.tests[f] ??= { red: [], ...e };', ''],
   ['near: a slow test is forgotten at once', L, ' && !e.late && !(now - e.slow < 3 * DAY)', ''],
   ['near: nothing tested is called green', S, 'if (!asked && !quicks)', 'if (false)'],
+  ['no time left for a test is not called out of time', S, 'short = true; ', ''],
   ['near: a slow git is a repo without a main branch', S, "if (x.late) throw new Error('no answer'); ", ''],
   ['near: the time it is given is ignored', S, 'r.conf.perTest = Math.max(r.conf.perTest, Math.round(more / 3));', ''],
   ['near: it cannot be turned off', S, 'if (r.conf.look)', 'if (true)'],

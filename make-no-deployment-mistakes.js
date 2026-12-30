@@ -153,7 +153,7 @@ export async function check(r, say = console.log) {
   const budget = r.conf.budget * 1000;
   const left = () => budget - (Date.now() - t0);
   const ledger = forget(load(r), t0);
-  const red = []; const notes = []; const aside = []; let asked = 0; let asleep = []; let whole = false; let named = []; let seen = null; let mute = false; let broke = 0;
+  const red = []; const notes = []; const aside = []; let asked = 0; let asleep = []; let whole = false; let short = false; let named = []; let seen = null; let mute = false; let broke = 0;
 
   async function learned() {
     if (r.conf.github) {
@@ -179,7 +179,7 @@ export async function check(r, say = console.log) {
         const f = named[i++];
         const how = command(r, f);
         if (!how) { aside.push(`${f} (no runner for it)`); continue; }
-        if (left() < 1500) { aside.push(`${f} (no time left)`); continue; }
+        if (left() < 1500) { short = true; aside.push(`${f} (no time left)`); continue; }
         const go = () => run(how[0], how[1], { cwd: r.root, ms: r.conf.perTest * 1000 });
         let x = await go();
         const e = ledger.tests[f] ?? {}; // a test that never broke here is remembered only for being slow
@@ -244,7 +244,7 @@ export async function check(r, say = console.log) {
   const ran = `${asked} of ${named.length + asleep.length} test files ran`;
   const rest = aside.length ? ` Left to CI: ${aside.slice(0, 5).join(', ')}${aside.length > 5 ? ` and ${aside.length - 5} more` : ''}.` : '';
   const none = whole && !named.length && !aside.length ? 'no test stands near it and none is known to have broken here' : ran;
-  if (!asked && !quicks) say(`make-no-deployment-mistakes: NOTHING WAS TESTED${whole ? '' : `, it is out of its ${s} s`}. ${why}; ${none}.${rest}`);
+  if (!asked && !quicks) say(`make-no-deployment-mistakes: NOTHING WAS TESTED${whole && !short ? '' : `, it is out of its ${s} s`}. ${why}; ${none}.${rest}`);
   else if (!whole) say(`make-no-deployment-mistakes: out of its ${s} s and nothing red so far. ${why}; ${ran}. Going on.`);
   else if (aside.length) say(`make-no-deployment-mistakes: nothing red in ${s} s, but not everything could be asked. ${why}; ${ran}.${rest}`);
   else say(`make-no-deployment-mistakes: nothing red in ${s} s. ${why}; ${ran}${quicks}, green (${named.length - Math.min(broke, named.length)} near the change, ${Math.min(broke, named.length)} that broke here lately).`);

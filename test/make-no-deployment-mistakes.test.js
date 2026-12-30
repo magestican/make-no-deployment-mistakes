@@ -114,8 +114,17 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
   it('keeps to its budget and says so', async () => {
     const d = make({ 'test/b.test.js': 'setInterval(() => {}, 1000);\n', 'make-no-deployment-mistakes.json': '{"budget":4,"perTest":60}' });
     await cli(d, ['learn'], { input: redLog('test/b.test.js') });
-    const t = Date.now(); const r = await cli(d, ['check']);
-    assert.equal(r.code, 0); assert.match(r.out, /NOTHING WAS TESTED, it is out of its/); assert.ok(Date.now() - t < 30000, `${Date.now() - t} ms`);
+    const r = await cli(d, ['check']);
+    assert.equal(r.code, 0); assert.match(r.out, /NOTHING WAS TESTED, it is out of its/);
+    // its own count: the budget starts once Node and the first git calls are through, and a full machine takes long over those
+    const { s } = JSON.parse(readFileSync(join(d, '.git', 'make-no-deployment-mistakes', 'checks.jsonl'), 'utf8').trim());
+    assert.ok(s < 30, `${s} s`);
+  });
+  it('a test there was no time left for: it says that it is out of time', async () => {
+    const d = make({ 'make-no-deployment-mistakes.json': '{"budget":1,"look":false,"merge":"off"}' });
+    await cli(d, ['learn'], { input: redLog('test/b.test.js') });
+    const r = await cli(d, ['check']);
+    assert.equal(r.code, 0); assert.match(r.out, /NOTHING WAS TESTED, it is out of its/); assert.match(r.out, /b\.test\.js \(no time left\)/);
   });
   it('remembers a test over its own limit as slow and leaves it to CI', async () => {
     const d = make({ 'test/b.test.js': 'setInterval(() => {}, 1000);\n', 'make-no-deployment-mistakes.json': '{"budget":50,"perTest":2}' });
