@@ -59,7 +59,8 @@ const FAULTS = [
   ['near: what git warns about is taken for its answer', S, "if (apart) err = (err + d).slice(-4e6); else ", ''],
   ['near: the tests near the change are not run', S, '[nearest[k], past[k]]', '[past[k]]'],
   ['near: a test that drives a browser runs', S, " && !HEAVY.test(readFileSync(join(r.root, f), 'utf8'))", ''],
-  ['near: a slow test runs every time', S, ' && !ledger.tests[f]?.slow', ''],
+  ['near: a slow test runs every time', S, '!ledger.tests[f]?.slow && !HEAVY', '!HEAVY'],
+  ['near: a slow test set aside is not mentioned', S, '...near.filter((f) => ledger.tests[f]?.slow), ', ''],
   ['near: a slow test is not remembered', S, 'ledger.tests[f] ??= { red: [], ...e };', ''],
   ['near: a slow test is forgotten at once', L, ' && !e.late && !(now - e.slow < 3 * DAY)', ''],
   ['near: nothing tested is called green', S, 'if (!asked && !quicks)', 'if (false)'],
@@ -88,7 +89,7 @@ const one = ([name, file, a, b]) => new Promise((done) => {
   const p = spawn(process.execPath, ['--test', join(d, suite)], { cwd: d, env, stdio: 'ignore' });
   p.on('close', (code) => { try { rmSync(d, { recursive: true, force: true, maxRetries: 5 }); } catch { /* a test process still ends */ } done([name, code ? 'killed' : 'SURVIVED']); });
 });
-if (process.argv[2]) FAULTS.splice(0, FAULTS.length, ...FAULTS.filter(([name]) => name.includes(process.argv[2]))); // only some of them
+if (process.argv[2]) FAULTS.splice(0, FAULTS.length, ...FAULTS.filter(([name]) => name.includes(process.argv[2].replace(/^!/, '')) !== process.argv[2].startsWith('!'))); // only some of them; '!near:' = all but those
 let i = 0; let bad = 0;
 await Promise.all(Array.from({ length: 4 }, async () => {
   while (i < FAULTS.length) { const [name, r] = await one(FAULTS[i++]); if (r !== 'killed') bad++; console.log(`${r.padEnd(10)} ${name}`); }

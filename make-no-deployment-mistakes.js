@@ -180,9 +180,10 @@ export async function check(r, say = console.log) {
     const past = rank(ledger.tests, t0, r.conf.max).filter(here);
     broke = past.length;
     // what the change touches first, then what broke here lately; turn by turn, so that neither pushes the other out
-    const nearest = (seen?.near ?? []).filter((f) => here(f) && !ledger.tests[f]?.slow && !HEAVY.test(readFileSync(join(r.root, f), 'utf8')));
+    const near = (seen?.near ?? []).filter(here);
+    const nearest = near.filter((f) => !ledger.tests[f]?.slow && !HEAVY.test(readFileSync(join(r.root, f), 'utf8')));
     named = [...new Set(Array.from({ length: r.conf.max }, (_, k) => [nearest[k], past[k]]).flat().filter(Boolean))].slice(0, r.conf.max);
-    asleep = rank(ledger.tests, t0, r.conf.max, true).filter(here);
+    asleep = [...new Set([...near.filter((f) => ledger.tests[f]?.slow), ...rank(ledger.tests, t0, r.conf.max, true).filter(here)])];
     for (const f of asleep) aside.push(`${f} (slow lately)`);
     let i = 0;
     await Promise.all(Array.from({ length: r.conf.parallel }, async () => {

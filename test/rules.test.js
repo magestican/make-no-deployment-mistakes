@@ -59,7 +59,7 @@ describe('the tests near a change', { concurrency: 4 }, () => {
     const slow = () => JSON.parse(readFileSync(join(d, '.git', 'make-no-deployment-mistakes', 'ledger.json'), 'utf8')).tests['test/price.test.js'].slow;
     assert.match((await check(d)).out, /NOTHING WAS TESTED\. 1 changed file looked at; 0 of 1 test files ran\. Left to CI: test\/price\.test\.js \(over 2 s\)/); assert.ok(!slow());
     await check(d); assert.ok(slow());
-    assert.match((await check(d)).out, /NOTHING WAS TESTED/);
+    assert.match((await check(d)).out, /NOTHING WAS TESTED.*; 0 of 1 test files ran\. Left to CI: test\/price\.test\.js \(slow lately\)\.\n/);
   });
   it('takes the time it is given', async () => {
     const d = repo({ 'src/price.js': '1\n', 'test/price.test.js': 'setTimeout(() => {}, 6000);\n' }, { perTest: 2 }); put(d, { 'src/price.js': '2\n' });
