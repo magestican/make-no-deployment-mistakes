@@ -135,7 +135,8 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
       assert.equal(r.code, 0); assert.doesNotMatch(r.out, /all green|no test went red/);
       assert.match(r.out, /0 of 1 test files ran/); assert.match(r.out, /Left to CI: test\/b\.test\.js/); assert.match(r.out, why);
     }
-    const e = make({ 'test/b.test.js': "import 'not-installed-here';\n" });
+    // not about a limit: on a full machine Node once took longer to start than the 60 s of the template (2026-12-30)
+    const e = make({ 'test/b.test.js': "import 'not-installed-here';\n", 'make-no-deployment-mistakes.json': '{"budget":600,"perTest":240}' });
     await cli(e, ['learn'], { input: redLog('test/b.test.js') });
     const r = await cli(e, ['check']);
     assert.doesNotMatch(r.out, /all green/); assert.match(r.out, /cannot start here/);
