@@ -2,6 +2,10 @@
 
 # Make No Deployment Mistakes
 
+[![Listed in buildwithclaude](https://img.shields.io/badge/listed_in-buildwithclaude-d97757)](https://buildwithclaude.com/plugin/make-no-deployment-mistakes)
+[![Listed in awesome-claude-code-toolkit](https://img.shields.io/badge/listed_in-awesome--claude--code--toolkit-8a63d2)](https://github.com/rohitg00/awesome-claude-code-toolkit#ecosystem)
+[![Listed on ClaudePluginHub](https://www.claudepluginhub.com/badge/magestican-make-no-deployment-mistakes)](https://www.claudepluginhub.com/plugins/magestican-make-no-deployment-mistakes)
+
 You push. You wait for CI. Twenty minutes later it is red, on a test that has the file you changed in its first line.
 
 Make No Deployment Mistakes runs that test before the push leaves your machine, and the ones that broke here lately. If one is broken, you hear about it first and nothing goes out. It does the same before a merge request and before a deploy.
