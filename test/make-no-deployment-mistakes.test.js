@@ -13,6 +13,9 @@ const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
 const PASS = "import {test} from 'node:test'; test('t', () => {});\n";
 const FAIL = "import {test} from 'node:test'; import assert from 'node:assert'; test('t', () => { assert.equal(1, 2, 'totals differ'); });\n";
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_|^NODE_TEST|^MNDM/.test(k)));
+// Wide limits: these tests are about what it decides, not about how fast this machine starts Node. A test about a limit sets its own.
+// A test that writes its own settings starts from these too: without them it gets the 20 s of the defaults, and a busy machine turns it red.
+const WIDE = { perTest: 60, budget: 150 };
 let base; let n = 0;
 const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const cli = (cwd, args, o = {}) => new Promise((ok) => { const p = execFile(process.execPath, [CLI, ...args], { cwd, maxBuffer: 1e8, env: { ...env, MNDM_GIT_MS: '90000', ...o.env } }, (e, a, b) => ok({ code: e ? e.code : 0, out: a + b })); p.stdin.on('error', () => {}); p.stdin.end(o.input ?? ''); });
@@ -33,8 +36,7 @@ describe('make-no-deployment-mistakes', { concurrency: 4 }, () => {
     const t = join(base, 'template');
     mkdirSync(join(t, 'test'), { recursive: true });
     writeFileSync(join(t, 'package.json'), '{"type":"module"}');
-    // wide limits: these tests are about what it decides, not about how fast this machine starts Node. A test about a limit sets its own.
-    writeFileSync(join(t, 'make-no-deployment-mistakes.json'), '{"perTest":60,"budget":150}');
+    writeFileSync(join(t, 'make-no-deployment-mistakes.json'), JSON.stringify(WIDE));
     writeFileSync(join(t, 'test', 'a.test.js'), PASS);
     writeFileSync(join(t, 'test', 'b.test.js'), FAIL);
     git(t, 'init', '-q', '-b', 'main'); git(t, 'config', 'user.name', 't'); git(t, 'config', 'user.email', 't@t');
@@ -247,7 +249,7 @@ do { $n = @(Get-CimInstance Win32_Process -Filter "Name='ping.exe'" | Where-Obje
     assert.deepEqual(Object.keys(ledgerOf(d).tests), ['test/b.test.js']);
   });
   it('quick checks from make-no-deployment-mistakes.json stop it too', async () => {
-    const d = make({ 'make-no-deployment-mistakes.json': JSON.stringify({ checks: [{ name: 'lint', run: 'node -e "process.exit(1)"', fix: 'npm run lint -- --fix' }] }) });
+    const d = make({ 'make-no-deployment-mistakes.json': JSON.stringify({ ...WIDE, checks: [{ name: 'lint', run: 'node -e "process.exit(1)"', fix: 'npm run lint -- --fix' }] }) });
     const r = await cli(d, ['check']);
     assert.equal(r.code, 1); assert.match(r.out, /lint is red/); assert.match(r.out, /npm run lint -- --fix/);
   });
@@ -256,9 +258,9 @@ do { $n = @(Get-CimInstance Win32_Process -Filter "Name='ping.exe'" | Where-Obje
     git(d, 'checkout', '-qb', 'work'); writeFileSync(join(d, 'f.txt'), 'two\n'); git(d, 'commit', '-qam', 'w');
     git(d, 'checkout', '-q', 'main'); writeFileSync(join(d, 'f.txt'), 'three\n'); git(d, 'commit', '-qam', 'm');
     git(d, 'remote', 'add', 'origin', d); git(d, 'fetch', '-q', 'origin'); git(d, 'checkout', '-q', 'work');
-    writeFileSync(join(d, 'make-no-deployment-mistakes.json'), '{"base":"origin/main"}');
+    writeFileSync(join(d, 'make-no-deployment-mistakes.json'), JSON.stringify({ ...WIDE, base: 'origin/main' }));
     const r = await cli(d, ['check']); assert.equal(r.code, 0); assert.match(r.out, /does not merge with origin\/main: f\.txt/);
-    writeFileSync(join(d, 'make-no-deployment-mistakes.json'), '{"base":"origin/main","merge":"refuse"}');
+    writeFileSync(join(d, 'make-no-deployment-mistakes.json'), JSON.stringify({ ...WIDE, base: 'origin/main', merge: 'refuse' }));
     assert.equal((await cli(d, ['check'])).code, 1);
   });
   it('learns from GitHub Actions through gh, once per run', { skip: process.platform === 'win32' && 'the stand-in for gh is a shell script' }, async () => {
@@ -288,7 +290,7 @@ do { $n = @(Get-CimInstance Win32_Process -Filter "Name='ping.exe'" | Where-Obje
     assert.equal((await cli(d, ['before', '--', 'node', 'deploy.js'])).code, 0); assert.ok(existsSync(join(d, 'live')));
   });
   it('Claude Code: stops a merge request and a deploy, learns from a red run, and does nothing where it was not turned on', async () => {
-    const d = make({ 'make-no-deployment-mistakes.json': '{"deploy":["npm run deploy"]}' });
+    const d = make({ 'make-no-deployment-mistakes.json': JSON.stringify({ ...WIDE, deploy: ['npm run deploy'] }) });
     const hook = (hook_event_name, command, more) => cli(d, ['claude-hook'], { input: JSON.stringify({ hook_event_name, cwd: d, tool_use_id: command, tool_input: { command }, ...more }) });
     const red = { error: `Exit code 1\n${redLog('test/b.test.js')}` };
     (await hook('PostToolUseFailure', 'npm test', red));
