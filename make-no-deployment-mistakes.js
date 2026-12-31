@@ -8,7 +8,7 @@ import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFil
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cannotJudge, closeTo, elsewhere, forget, limitOf, machineRed, namedIn, rank, reason, stoppedIn, teach } from './lib.js';
-import { HEAVY, look } from './rules.js';
+import { HEAVY, look, opensMergeRequest } from './rules.js';
 
 const SELF = fileURLToPath(import.meta.url);
 const HOOK_MARK = '# make-no-deployment-mistakes pre-push hook';
@@ -293,7 +293,7 @@ async function claudeHook() {
     return 0;
   }
   // `git push` is not here: the pre-push hook that `install` made asks already
-  if (!/\b(gh\s+pr\s+(create|merge|ready)|glab\s+mr\s+(create|merge))\b/.test(line) && !r.conf.deploy.some((d) => new RegExp(d).test(line))) return 0;
+  if (!opensMergeRequest(line) && !r.conf.deploy.some((d) => new RegExp(d).test(line))) return 0;
   const said = [];
   if (await check(r, (m) => said.push(m)) === 0) return 0;
   console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `${said.join('\n')}\nFix the cause, commit, then run the same command again.` } }));

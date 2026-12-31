@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startOf } from '../make-no-deployment-mistakes.js';
-import { HEAVY, canRun, isTest, look } from '../rules.js';
+import { HEAVY, canRun, isTest, look, opensMergeRequest } from '../rules.js';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'make-no-deployment-mistakes.js');
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_|^NODE_TEST|^MNDM/.test(k)));
@@ -114,4 +114,21 @@ describe('the tests near a change', { concurrency: 4 }, () => {
     for (const f of ['tests/conftest.py', 'test/helper.js', 'scripts/mutate-a.py']) assert.ok(!canRun(f) && isTest(f), f);
     assert.ok(!isTest('src/contest.js'));
   });
+});
+
+describe('a merge request, however it is opened', () => {
+  const yes = [
+    'gh pr create --fill', 'gh pr new', 'gh pr ready 12', 'gh pr merge 12 --squash', 'gh -R me/shop pr create', 'cd shop && gh pr create', 'url=$(gh pr create --fill)',
+    'gh.exe pr create', '"C:/Program Files/GitHub CLI/gh.exe" pr create', 'glab mr create --fill', 'glab mr new', 'glab mr merge 3', 'glab --repo=me/shop mr create', 'tea pr create', 'tea pulls merge 4',
+    'gh api repos/me/shop/pulls -f title=x -f head=y', 'gh api -X PUT repos/me/shop/pulls/12/merge', 'glab api --method POST projects/1/merge_requests',
+    'curl -d @body.json "https://git.example.com/api/v4/projects/1/merge_requests"', 'curl --json @b.json \\\n  https://api.github.com/repos/me/shop/pulls', "Invoke-RestMethod -Method Post -Uri 'https://git.example.com/api/v1/repos/me/shop/pulls'",
+  ];
+  for (const c of yes) it(`asks before: ${c.replace(/\s+/g, ' ')}`, () => assert.equal(opensMergeRequest(c), true));
+  const no = [
+    'gh pr list', 'gh pr view 12', 'gh pr checks', 'glab mr list', 'git merge main', 'npm run create', 'gh repo create shop',
+    'gh api repos/me/shop/pulls', 'curl https://git.example.com/api/v4/projects/1/merge_requests?state=opened', 'gh api --method GET repos/me/shop/pulls -f state=open',
+    'curl -G -d state=opened https://git.example.com/api/v4/projects/1/merge_requests', 'curl https://api.github.com/repos/me/shop/pulls && git commit -F note.txt',
+    'gh api repos/me/shop/pulls/12/comments -f body=thanks', 'echo https://github.com/me/shop/pulls -d x',
+  ];
+  for (const c of no) it(`lets pass: ${c}`, () => assert.equal(opensMergeRequest(c), false));
 });

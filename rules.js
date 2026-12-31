@@ -69,3 +69,10 @@ export async function look({ git, from, to = '', max = 12 }) {
   const there = new Set(tree);
   return { changed, near: [...near].filter(([t]) => there.has(t)).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])).slice(0, max).map(([t]) => t) };
 }
+
+const BY_NAME = /\b(?:gh|glab|tea)(?:\.exe)?["']?\s+(?:(?:-R|--repo)[ =]\S+\s+)?(?:mr|prs?|pulls?)\s+(?:create|new|ready|merge)\b/i;
+const BY_API = /\b(?:curl(?:\.exe)?|(?:gh|glab)(?:\.exe)?\s+api|irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\s.*\/(?:merge_requests|pulls)(?:\/\d+\/merge)?(?=["'\s?]|$)/i;
+const WRITES = /\s(?:(?:-X\s*|--request[ =]|--method[ =]|-Method\s+)["']?(?:POST|PUT)\b|(?:-d|--data(?:-\w+)?|--json|-f|-F|--field|--raw-field|--input|-Body)[ =])/i;
+const READS = /\s(?:(?:-X\s*|--request[ =]|--method[ =]|-Method\s+)["']?GET\b|(?:-G|--get)\s)/;
+/** Does this command line open or merge a merge request? By the command of GitHub, GitLab or Gitea, or by a call to their API. A call that only reads does not count. */
+export const opensMergeRequest = (line) => line.replace(/[\\`]\r?\n/g, ' ').split(/\s(?:&&|\|\|?)\s|;\s/).some((c) => BY_NAME.test(c) || (BY_API.test(c) && WRITES.test(c) && !READS.test(c)));

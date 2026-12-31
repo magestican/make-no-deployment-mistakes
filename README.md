@@ -76,7 +76,7 @@ npx github:magestican/make-no-deployment-mistakes before -- npm run deploy
 
 ### With Claude Code
 
-Coding agents push often, and each red run sends them round again. The plugin stops the agent before `gh pr create`, `gh pr merge`, `glab mr create` or your deploy command, and tells it which test to fix. When the agent's own test run fails, it remembers those tests.
+Coding agents push often, and each red run sends them round again. The plugin stops the agent before it opens or merges a merge request, or runs your deploy command, and tells it which test to fix. When the agent's own test run fails, it remembers those tests.
 
 ```
 /plugin marketplace add magestican/make-no-deployment-mistakes
@@ -84,6 +84,22 @@ Coding agents push often, and each red run sends them round again. The plugin st
 ```
 
 Then ask Claude to turn it on in your repo. It does nothing in a repo where you have not turned it on, so a project you just cloned cannot use it to run anything.
+
+### Before a merge request
+
+A merge request asks other people to look at your work, so a broken test is best found before they do. How it is opened decides who checks it:
+
+| How it is opened | What checks it |
+|---|---|
+| Claude runs `gh pr`, `glab mr` or `tea pr` to create or merge one | The plugin, before the command runs |
+| Claude calls the GitHub, GitLab or Gitea REST API, with `curl` for example | The plugin, before the call |
+| A `git push` that also opens one, as GitLab allows | The pre-push hook |
+| You click the button on the website | The pre-push hook, earlier, when you pushed the branch |
+| Someone who has not installed it | Nothing here. Your CI does |
+
+Say you ask Claude to change a price and open a merge request. It runs `gh pr create`, the plugin runs the tests near the price, and one is red. The command is refused with the name of that test. Claude fixes it, commits and runs the same command again, and this time it goes through.
+
+Looking is free: listing or reading merge requests starts no tests.
 
 ## Settings
 
@@ -119,6 +135,7 @@ It runs test files of node:test, Jest, Vitest and pytest by itself, and of unitt
 - Most tests that fail for the first time. It runs the ones that name what you changed, and a test that checks the whole repo names nothing.
 - A test that takes longer than its 20 seconds, drives a browser, or needs a server that only CI has.
 - A change on the main branch that lands while your run is waiting.
+- A merge request that a script opens for Claude. The plugin reads the command Claude types, not what a script does inside.
 
 So keep your CI. A green check here means the usual suspects are fine, and CI still has the last word.
 

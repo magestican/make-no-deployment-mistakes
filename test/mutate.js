@@ -47,7 +47,7 @@ const FAULTS = [
   ['a fault in it stops the push', S, "process.exit(verb === 'check' || verb === 'claude-hook' ? 0 : 2)", 'process.exit(2)'],
   ['the deploy starts on red', S, 'return no || (', 'return ('],
   ['Claude Code: it acts in a repo that never turned it on', S, "if (!existsSync(join(r.dir, 'on'))) return 0;", ''],
-  ['Claude Code: a merge request is not asked', S, 'gh\\s+pr\\s+(create|merge|ready)|', ''],
+  ['Claude Code: a merge request is not asked', S, '!opensMergeRequest(line)', 'true'],
   ['Claude Code: a deploy is not asked', S, ' && !r.conf.deploy.some((d) => new RegExp(d).test(line))', ''],
   ['a HEAD that git did not give waves the push through', L, "head !== '' && ", ''],
   ['a slow git is taken for an empty answer', S, "if (x.late) throw new Error('git did not answer in time'); ", ''],
@@ -86,12 +86,21 @@ const FAULTS = [
   ['near: a test of a user comes before one of the file itself', R, '] }, 1000);', '] }, -1000);'],
   ['near: a user of another audio.js counts', R, '!words.get(w)?.some((f) => means(u, f))', '!words.has(w)'],
   ['near: more tests than asked for', R, '.slice(0, max)', ''],
+  ['request: Gitea is not known', R, '(?:gh|glab|tea)', '(?:gh|glab)'],
+  ['request: a merge is not asked', R, '|ready|merge)', '|ready)'],
+  ['request: another repo named first hides it', R, '(?:(?:-R|--repo)[ =]\\S+\\s+)?', ''],
+  ['request: the API is a way around', R, '(BY_API.test(c) && WRITES.test(c) && !READS.test(c))', 'false'],
+  ['request: reading the list counts', R, ' && WRITES.test(c)', ''],
+  ['request: a GET with fields counts', R, ' && !READS.test(c)', ''],
+  ['request: a comment counts', R, "(?=[\"'\\s?]|$)/i;", '/i;'],
+  ['request: a call over two lines is missed', R, ".replace(/[\\\\`]\\r?\\n/g, ' ')", ''],
+  ['request: the next command lends its flags', R, '.split(/\\s(?:&&|\\|\\|?)\\s|;\\s/)', '.split(/;;;;/)'],
 ];
 const one = ([name, file, a, b]) => new Promise((done) => {
   const src = readFileSync(join(ROOT, file), 'utf8');
   if (src.split(a).length !== 2) return done([name, `NOT PLANTED (${src.split(a).length - 1} places)`]);
   const d = mkdtempSync(join(tmpdir(), 'make-no-deployment-mistakes-fault-'));
-  const suite = name.startsWith('near: ') ? 'test/rules.test.js' : 'test/make-no-deployment-mistakes.test.js';
+  const suite = /^(near|request): /.test(name) ? 'test/rules.test.js' : 'test/make-no-deployment-mistakes.test.js';
   for (const f of [L, S, R, 'package.json', suite]) cpSync(join(ROOT, f), join(d, f), { recursive: true });
   writeFileSync(join(d, file), src.replace(a, () => b));
   const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;

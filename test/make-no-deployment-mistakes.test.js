@@ -295,7 +295,7 @@ do { $n = @(Get-CimInstance Win32_Process -Filter "Name='ping.exe'" | Where-Obje
     assert.ok(!existsSync(join(d, '.git', 'make-no-deployment-mistakes', 'ledger.json')), 'learned in a repo where it is off');
     await cli(d, ['install']);
     (await hook('PostToolUseFailure', 'npm test', red));
-    for (const c of ['gh pr create --fill', 'npm run deploy']) {
+    for (const c of ['gh pr create --fill', 'gh api repos/me/shop/pulls -f title=x', 'npm run deploy']) {
       const o = JSON.parse((await hook('PreToolUse', c)).out).hookSpecificOutput;
       assert.equal(o.permissionDecision, 'deny'); assert.match(o.permissionDecisionReason, /test\/b\.test\.js is red/);
     }
